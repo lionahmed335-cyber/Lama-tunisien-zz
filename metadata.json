@@ -1,0 +1,6 @@
+{
+  "name": "Lamma Tunsiya",
+  "description": "ألعاب جماعية تونسية بلا إنترنت: برا السالفة، تحدي ترتيب الطعام، حلبة الأسئلة، تحدي الذاكرة، والشطرنج المحلي.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

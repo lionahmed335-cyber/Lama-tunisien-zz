@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#FBF6EC" />
+  <title>لمة تونسية — ألعاب جماعية بلا إنترنت</title>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <canvas id="confetti-canvas" aria-hidden="true"></canvas>
+
+  <!-- Main App Shell -->
+  <div id="app" class="app-shell">
+
+    <!-- ==================== HUB VIEW ==================== -->
+    <section id="hub-view" class="view active" aria-label="الرئيسية">
+      <header class="hub-header">
+        <div class="brand-cluster">
+          <div id="hub-logo" class="brand-emblem" aria-hidden="true"></div>
+          <div class="brand-text">
+            <h1 class="brand-title">لمة تونسية</h1>
+            <div class="offline-pill" role="status">
+              <span>يشتغل بلا إنترنت</span>
+              <span class="offline-check" aria-hidden="true">✅</span>
+            </div>
+          </div>
+        </div>
+        <div class="hub-actions">
+          <button id="btn-bg-theme" class="icon-btn theme-hub-btn" type="button" aria-label="تغيير الخلفية المتحركة" title="خلفيات متحركة">
+            <span aria-hidden="true">🎨</span>
+          </button>
+          <button id="btn-soundboard" class="icon-btn meme-hub-btn" type="button" aria-label="لوحة أصوات الميمز" title="أصوات الميمز">
+            <span aria-hidden="true">😂</span>
+          </button>
+          <button id="btn-sound-toggle" class="icon-btn" type="button" aria-label="الصوت">
+            <span id="sound-icon"></span>
+          </button>
+          <button id="btn-haptic-toggle" class="icon-btn" type="button" aria-label="الاهتزاز">
+            <span id="haptic-icon"></span>
+          </button>
+          <button id="btn-scoreboard" class="pill-btn gold-pill" type="button">
+            <span class="btn-svg" id="trophy-icon" aria-hidden="true"></span>
+            <span>الترتيب</span>
+          </button>
+        </div>
+      </header>
+
+      <div class="zellige-divider" aria-hidden="true"></div>
+
+      <!-- Shared Player Roster Bar -->
+      <section class="roster-bar card-surface" aria-label="اللاعبون">
+        <div class="roster-bar-head">
+          <div>
+            <h2 class="section-mini-title">فريق السهرة</h2>
+            <p id="roster-count-label" class="muted-text">2 إلى 8 لاعبين محفوظين على الجهاز</p>
+          </div>
+          <button id="btn-manage-players" class="pill-btn teal-outline-pill" type="button">
+            <span>إدارة اللاعبين</span>
+          </button>
+        </div>
+        <div id="hub-player-chips" class="player-chips-row"></div>
+      </section>
+
+      <!-- Games Grid -->
+      <main class="games-section">
+        <div class="section-heading-row">
+          <h2 class="section-title">اختار لعبتك</h2>
+          <span class="count-badge">5 ألعاب</span>
+        </div>
+        <div id="games-grid" class="games-grid"></div>
+      </main>
+    </section>
+
+    <!-- ==================== ACTIVE GAME VIEW ==================== -->
+    <section id="game-view" class="view" aria-label="شاشة اللعبة">
+      <header class="game-topbar">
+        <button id="btn-game-back" class="icon-btn" type="button" aria-label="رجوع للرئيسية">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M13 6l6 6-6 6"/></svg>
+        </button>
+        <div class="game-topbar-title-wrap">
+          <h2 id="game-header-title" class="game-header-title"></h2>
+          <span id="game-header-subtitle" class="game-header-subtitle"></span>
+        </div>
+        <div class="game-topbar-actions">
+          <button id="btn-game-sound" class="icon-btn" type="button" aria-label="كتم أو تشغيل الصوت"></button>
+          <button id="btn-game-help" class="pill-btn help-pill" type="button" aria-label="كيفاش تلعب؟">
+            <span class="help-mark">؟</span>
+            <span class="help-label">كيفاش؟</span>
+          </button>
+        </div>
+      </header>
+      <div id="game-stage" class="game-stage"></div>
+    </section>
+  </div>
+
+  <!-- ==================== SCOREBOARD DRAWER ==================== -->
+  <div id="scoreboard-backdrop" class="drawer-backdrop hidden" aria-hidden="true"></div>
+  <aside id="scoreboard-drawer" class="drawer hidden" role="dialog" aria-modal="true" aria-label="لوحة الترتيب العامة">
+    <div class="drawer-header">
+      <div>
+        <h2 class="drawer-title">الترتيب العام</h2>
+        <p class="muted-text">مجموع الانتصارات في الكل</p>
+      </div>
+      <button id="btn-close-scoreboard" class="icon-btn" type="button" aria-label="إغلاق">
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="zellige-divider compact" aria-hidden="true"></div>
+    <div id="scoreboard-stats-strip" class="stats-strip"></div>
+    <div id="scoreboard-list" class="scoreboard-list"></div>
+    <div class="drawer-footer">
+      <button id="btn-reset-scores" class="pill-btn danger-outline-pill full-w" type="button">تصفير النقاط</button>
+    </div>
+  </aside>
+
+  <!-- ==================== PLAYERS MANAGER MODAL ==================== -->
+  <div id="players-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-label="إدارة اللاعبين">
+    <div class="modal-card wide-modal">
+      <div class="modal-header">
+        <div>
+          <h2 class="modal-title">إدارة اللاعبين</h2>
+          <p class="muted-text">من 2 حتى 8 لاعبين — اختار الاسم والشكل واللون</p>
+        </div>
+        <button id="btn-close-players" class="icon-btn" type="button" aria-label="إغلاق">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+      <div id="players-editor-list" class="players-editor-list"></div>
+      <div class="modal-footer-row">
+        <button id="btn-add-player" class="pill-btn teal-pill" type="button">+ زيد لاعب</button>
+        <button id="btn-save-players" class="pill-btn gold-pill" type="button">حفظ وإغلاق</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== INTERACTIVE TUTORIAL MODAL ==================== -->
+  <div id="tutorial-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-label="كيفاش تلعب؟">
+    <div class="modal-card tutorial-card">
+      <div class="modal-header">
+        <div>
+          <span id="tutorial-game-badge" class="mini-badge"></span>
+          <h2 id="tutorial-step-heading" class="modal-title"></h2>
+        </div>
+        <button id="btn-close-tutorial" class="icon-btn" type="button" aria-label="إغلاق الشرح">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+
+      <div id="tutorial-progress-dots" class="tutorial-dots" role="tablist" aria-label="خطوات الشرح"></div>
+
+      <div id="tutorial-voice-bar" class="tut-voice-bar" aria-label="راوي الشرح"></div>
+
+      <div id="tutorial-slide-body" class="tutorial-slide-body interactive-tut-body"></div>
+
+      <div class="tutorial-controls">
+        <label class="skip-toggle">
+          <input id="tutorial-skip-checkbox" type="checkbox" />
+          <span>ما عادش توريني</span>
+        </label>
+        <div class="tutorial-nav-btns">
+          <button id="btn-tut-prev" class="pill-btn teal-outline-pill" type="button">اللي قبل</button>
+          <span id="tutorial-step-counter" class="step-counter">1 / 4</span>
+          <button id="btn-tut-next" class="pill-btn teal-pill" type="button">التالي</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== CONFIRMATION DIALOG ==================== -->
+  <div id="confirm-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-label="تأكيد">
+    <div class="modal-card narrow-modal">
+      <h2 id="confirm-title" class="modal-title">متأكد؟</h2>
+      <p id="confirm-message" class="muted-text confirm-msg"></p>
+      <div class="modal-footer-row">
+        <button id="btn-confirm-cancel" class="pill-btn teal-outline-pill" type="button">لا، خلّي</button>
+        <button id="btn-confirm-ok" class="pill-btn danger-pill" type="button">إيه، متأكد</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MEME SOUNDBOARD MODAL ==================== -->
+  <div id="meme-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-label="لوحة أصوات الميمز">
+    <div class="modal-card meme-modal-card">
+      <div class="modal-header">
+        <div>
+          <span class="mini-badge">بلا إنترنت ✅</span>
+          <h2 class="modal-title">لوحة أصوات الميمز</h2>
+        </div>
+        <button id="btn-close-meme" class="icon-btn" type="button" aria-label="إغلاق">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+      <div class="meme-toggle-row">
+        <div>
+          <strong style="display:block;font-size:0.96rem;">أصوات الميمز في الألعاب</strong>
+          <small class="muted-text" id="meme-status-label">مفعّلة — تشتغل تلقائياً حسب الحدث</small>
+        </div>
+        <button id="btn-meme-toggle" class="pill-btn teal-pill" type="button">مفعّلة 🔊</button>
+      </div>
+      <div id="meme-pads-grid" class="meme-pads-grid"></div>
+      <p class="muted-text" style="text-align:center;font-size:0.8rem;margin:0;">أصوات محلية مدمجة في التطبيق مع بديل صوتي تلقائي في حال غياب أي ملف</p>
+    </div>
+  </div>
+
+  <!-- ==================== ANIMATED BACKGROUND THEME MODAL ==================== -->
+  <div id="theme-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-label="خلفيات متحركة">
+    <div class="modal-card theme-modal-card">
+      <div class="modal-header">
+        <div>
+          <span class="mini-badge">خلفيات متحركة ✨</span>
+          <h2 class="modal-title">اختار جوّ التطبيق</h2>
+        </div>
+        <button id="btn-close-theme" class="icon-btn" type="button" aria-label="إغلاق">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+      <div id="theme-swatches-grid" class="theme-swatches-grid"></div>
+      <p class="muted-text" style="text-align:center;font-size:0.8rem;margin:0;">تقدر تبدّل بين الخلفية القديمة والجديدة المتحركة في أي وقت!</p>
+    </div>
+  </div>
+
+  <!-- ==================== TOAST ==================== -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <!-- Classic offline script loading (zero CORS issues over file://) -->
+  <script src="js/audio.js"></script>
+  <script src="js/store.js"></script>
+  <script src="js/voice.js"></script>
+  <script src="js/icons.js"></script>
+  <script src="js/data-outloop.js"></script>
+  <script src="js/data-food.js"></script>
+  <script src="js/data-quiz.js"></script>
+  <script src="js/data-memory.js"></script>
+  <script src="js/tutorials.js"></script>
+  <script src="js/game-outloop.js"></script>
+  <script src="js/game-food.js"></script>
+  <script src="js/game-quiz.js"></script>
+  <script src="js/game-memory.js"></script>
+  <script src="js/game-chess.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

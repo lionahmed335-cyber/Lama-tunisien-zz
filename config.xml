@@ -1,0 +1,20 @@
+<?xml version='1.0' encoding='utf-8'?>
+<widget id="com.aistudio.lammatunsiya.zqmkrt" version="1.0.0"
+    xmlns="http://www.w3.org/ns/widgets"
+    xmlns:cdv="http://cordova.apache.org/ns/1.0">
+    <name>لمة تونسية</name>
+    <description>
+        تطبيق ألعاب جماعية تونسية بلا إنترنت — برا السالفة، تحدي ترتيب الطعام، حلبة الأسئلة، تحدي الذاكرة، والشطرنج المحلي.
+    </description>
+    <author>Lamma Tunsiya</author>
+    <content src="index.html" />
+    <preference name="Orientation" value="default" />
+    <preference name="DisallowOverscroll" value="true" />
+    <preference name="BackgroundColor" value="0xfffbf6ec" />
+    <preference name="AndroidEdgeToEdge" value="true" />
+    <preference name="KeepRunning" value="true" />
+    <platform name="android">
+        <preference name="android-minSdkVersion" value="24" />
+        <preference name="android-targetSdkVersion" value="37" />
+    </platform>
+</widget>
