@@ -147,24 +147,66 @@ window.LammaGames.outloop = (function () {
       targetEl.style.visibility = "hidden";
     }
 
+    const playersList = (st.activePlayers && st.activePlayers.length > 0)
+      ? st.activePlayers
+      : [outsider];
+    const count = playersList.length;
+    const radiusPx = Math.max(108, Math.min(132, Math.floor(Math.min(window.innerWidth, window.innerHeight) * 0.31)));
+
+    const orbitNodesHtml = playersList.map(function (pl, i) {
+      const angleDeg = (360 / count) * i - 90;
+      return `
+        <div class="ol-orbit-slot" style="--angle:${angleDeg}deg;--radius:${radiusPx}px;">
+          <div class="ol-orbit-counter">
+            <div class="ol-orbit-avatar" style="background:${pl.color}">
+              ${icons.playerAvatar(pl.avatarId, pl.color, 52)}
+            </div>
+            <span class="ol-orbit-name">${esc(pl.name)}</span>
+          </div>
+        </div>`;
+    }).join("");
+
+    const stickerImg = isCaught ? "images/memes/meme_suspect.jpg" : "images/memes/meme_smug.jpg";
+
     spotlightActive = true;
     const overlay = document.createElement("div");
     overlay.id = "ol-spotlight-overlay";
-    overlay.className = "ol-spotlight-overlay " + (isCaught ? "is-caught" : "is-escaped");
+    overlay.className = "ol-spotlight-overlay is-suspense " + (isCaught ? "is-caught" : "is-escaped");
     overlay.setAttribute("role", "dialog");
     overlay.setAttribute("aria-modal", "true");
     overlay.innerHTML = `
       <div class="spotlight-backdrop"></div>
-      <div class="spotlight-rays"></div>
-      <div class="spotlight-content">
-        <div class="spotlight-top-chip">${isCaught ? "🚨 تم الكشف!" : "🕵️ انتهت الجولة!"}</div>
+      <div class="spotlight-aurora" aria-hidden="true"></div>
+      <div class="spotlight-rays" aria-hidden="true"></div>
+      <div class="spotlight-flash" aria-hidden="true"></div>
+      <div class="spotlight-orbs" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+
+      <!-- Phase 1: 5-Second Circular Suspense Carousel -->
+      <div class="ol-suspense-stage" id="ol-suspense-stage">
+        <div class="ol-suspense-chip">🔍 لحظة الحقيقة...</div>
+        <div class="ol-orbit-arena" style="--arena:${(radiusPx * 2 + 84)}px;">
+          <div class="ol-orbit-track"></div>
+          <div class="ol-orbit-ring">${orbitNodesHtml}</div>
+          <div class="ol-suspense-core">
+            <span class="ol-suspense-q">؟</span>
+            <span class="ol-suspense-count" id="ol-suspense-count">5</span>
+          </div>
+        </div>
+        <div class="ol-suspense-label">شكون كان برا السالفة؟</div>
+        <button type="button" class="pill-btn teal-outline-pill ol-suspense-skip" id="ol-suspense-skip">تخطي التشويق ⏭</button>
+      </div>
+
+      <!-- Phase 2: Dramatic Giant Reveal -->
+      <div class="spotlight-content" id="ol-reveal-stage">
+        <div class="spotlight-top-chip">${isCaught ? "🚨 تم الكشف!" : "😈 انتهت الجولة!"}</div>
         <div class="spotlight-stage">
           <span class="spotlight-ring r1"></span>
           <span class="spotlight-ring r2"></span>
           <span class="spotlight-ring r3"></span>
           <div class="spotlight-avatar-hero" id="ol-spotlight-hero" style="background:${outsider.color}">
-            ${icons.playerAvatar(outsider.avatarId, outsider.color, 176)}
+            ${icons.playerAvatar(outsider.avatarId, outsider.color, 184)}
           </div>
+          <img src="${stickerImg}" alt="" class="spotlight-meme-sticker" aria-hidden="true" />
         </div>
         <div class="spotlight-stamp">${isCaught ? "انكشف اللي برا السالفة!" : "هرب اللي برا السالفة!"}</div>
         <div class="spotlight-name">${esc(outsider.name)}</div>
@@ -177,13 +219,52 @@ window.LammaGames.outloop = (function () {
     document.body.appendChild(overlay);
     spotlightOverlay = overlay;
 
-    // Dramatic shock sound on Outsider spotlight reveal!
-    window.LammaAudio.meme("shocked", isCaught ? "check" : "alarm");
+    // Start 5-second suspense meme sound immediately!
+    window.LammaAudio.stopMeme("suspense");
+    window.LammaAudio.meme("suspense", "alarm", { volume: 0.9 });
 
-    let returning = false;
+    let phase = "suspense"; // "suspense" | "reveal" | "returning"
+    const countEl = overlay.querySelector("#ol-suspense-count");
+    for (let s = 4; s >= 1; s--) {
+      (function (secLeft, delayMs) {
+        scheduleSpotlight(function () {
+          if (phase !== "suspense") return;
+          if (countEl) {
+            countEl.textContent = String(secLeft);
+            countEl.classList.remove("count-bump");
+            void countEl.offsetWidth;
+            countEl.classList.add("count-bump");
+          }
+          if (secLeft <= 3) window.LammaAudio.tick();
+        }, delayMs);
+      })(s, (5 - s) * 1000);
+    }
+
+    function triggerReveal() {
+      if (phase !== "suspense") return;
+      phase = "reveal";
+      overlay.classList.remove("is-suspense");
+      overlay.classList.add("is-revealed");
+
+      // Stop suspense riser and fire mood-matched reveal meme sound!
+      window.LammaAudio.stopMeme("suspense");
+      if (isCaught) {
+        window.LammaAudio.meme("shocked", "check", { volume: 0.95 });
+      } else {
+        window.LammaAudio.meme("evil_laugh", "win", { volume: 0.95 });
+      }
+
+      // Auto-fly back to player's exact slot after holding the dramatic reveal
+      scheduleSpotlight(triggerReturn, 2650);
+    }
+
     function triggerReturn() {
-      if (returning) return;
-      returning = true;
+      if (phase === "returning") return;
+      if (phase === "suspense") {
+        triggerReveal();
+        return;
+      }
+      phase = "returning";
       const hero = overlay.querySelector("#ol-spotlight-hero");
       const currentTarget = root ? root.querySelector("[data-outsider-target]") : null;
 
@@ -200,7 +281,7 @@ window.LammaGames.outloop = (function () {
         hero.style.transition = "none";
         hero.style.transform = "translate3d(0px, 0px, 0px) scale(1)";
         void hero.offsetWidth;
-        hero.style.transition = "transform 680ms cubic-bezier(0.22, 1.08, 0.36, 1), box-shadow 680ms ease";
+        hero.style.transition = "transform 720ms cubic-bezier(0.22, 1.08, 0.36, 1), box-shadow 720ms ease";
         hero.style.transform = "translate3d(" + dx.toFixed(1) + "px, " + dy.toFixed(1) + "px, 0px) scale(" + scale.toFixed(3) + ")";
       }
 
@@ -216,15 +297,19 @@ window.LammaGames.outloop = (function () {
         spotlightActive = false;
         window.LammaAudio.flip();
         if (onLand) onLand();
-      }, 700);
+      }, 740);
     }
 
+    const susSkipBtn = overlay.querySelector("#ol-suspense-skip");
+    if (susSkipBtn) susSkipBtn.onclick = function (e) { e.stopPropagation(); triggerReveal(); };
     const skipBtn = overlay.querySelector("#ol-spotlight-skip");
     if (skipBtn) skipBtn.onclick = function (e) { e.stopPropagation(); triggerReturn(); };
-    overlay.onclick = function () { triggerReturn(); };
+    overlay.onclick = function () {
+      if (phase === "reveal") triggerReturn();
+    };
 
-    // Auto-return after holding the full-screen spotlight moment
-    scheduleSpotlight(triggerReturn, 1950);
+    // Launch reveal right after the full 5-second circular suspense!
+    scheduleSpotlight(triggerReveal, 5000);
   }
 
   function startGame() {
@@ -259,7 +344,7 @@ window.LammaGames.outloop = (function () {
     st.tiedIds = [];
     st.guessedWord = null;
     st.phase = "pass";
-    window.LammaAudio.click();
+    window.LammaAudio.meme("round_start", "click");
     render();
   }
 
@@ -271,6 +356,7 @@ window.LammaGames.outloop = (function () {
       st.phase = "vote_pass";
       st.voteIdx = 0;
       st.voteChoice = null;
+      window.LammaAudio.meme("suspense", "alarm", { volume: 0.72 });
       render();
     });
     render();
@@ -300,6 +386,7 @@ window.LammaGames.outloop = (function () {
           st.voteIdx = 0;
           st.voteChoice = null;
           st.phase = "vote_pass";
+          window.LammaAudio.meme("suspense", "alarm", { volume: 0.72 });
           render();
         });
         render();
@@ -352,11 +439,18 @@ window.LammaGames.outloop = (function () {
     render();
     if (withSpotlight) {
       showOutsiderSpotlight("escaped", function () {
-        window.LammaAudio.meme("hee_hee", "win");
+        // evil_laugh already played during the dramatic reveal phase — launch confetti smoothly!
         api.confetti();
       });
     } else {
-      window.LammaAudio.meme("hee_hee", "win");
+      if (!insidersWon && window.LammaMontage && window.LammaMontage.trigger("smug", {
+        caption: "العب غيرها!",
+        badge: "خطف الجولة 😈",
+      })) {
+        api.confetti();
+        return;
+      }
+      window.LammaAudio.meme(insidersWon ? "hee_hee" : "evil_laugh", "win");
       api.confetti();
     }
   }
@@ -545,7 +639,7 @@ window.LammaGames.outloop = (function () {
       }
       root.querySelector("#ol-go-vote").onclick = function () {
         clearTimer();
-        window.LammaAudio.click();
+        window.LammaAudio.meme("suspense", "alarm", { volume: 0.72 });
         st.votes = {};
         st.voteIdx = 0;
         st.voteChoice = null;

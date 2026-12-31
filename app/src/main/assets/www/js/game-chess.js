@@ -332,7 +332,7 @@ window.LammaGames.chess = (function () {
     st.bTime = st.clockSec;
     st.gameOver = null;
     st.phase = "play";
-    window.LammaAudio.click();
+    window.LammaAudio.meme("round_start", "click");
     render();
 
     clearClock();
@@ -404,7 +404,17 @@ window.LammaGames.chess = (function () {
     if (target) {
       if (st.turn === "w") st.capturedByW.push(target);
       else st.capturedByB.push(target);
-      window.LammaAudio.capture();
+      if (target[1] === "Q") {
+        const shown = window.LammaMontage && window.LammaMontage.trigger("wtf", {
+          caption: "الملكة مشات؟!",
+          badge: "ضربة قاضية 👑",
+        });
+        if (!shown) window.LammaAudio.meme("slap", "capture");
+      } else if (target[1] !== "P") {
+        window.LammaAudio.meme("slap", "capture");
+      } else {
+        window.LammaAudio.capture();
+      }
     } else {
       window.LammaAudio.place();
     }
@@ -476,11 +486,19 @@ window.LammaGames.chess = (function () {
     st.gameOver = { winner: winnerColor, reason: reason };
     if (winnerColor === "w") {
       window.LammaStore.addWins([st.whiteId], 1);
-      window.LammaAudio.meme("hee_hee", "win");
+      const shown = window.LammaMontage && window.LammaMontage.trigger("peace", {
+        caption: "تقبّل الهزيمة بسلام...",
+        badge: "نهاية الماتش 🌅",
+      });
+      if (!shown) window.LammaAudio.meme("hee_hee", "win");
       api.confetti();
     } else if (winnerColor === "b") {
       window.LammaStore.addWins([st.blackId], 1);
-      window.LammaAudio.meme("hee_hee", "win");
+      const shown = window.LammaMontage && window.LammaMontage.trigger("peace", {
+        caption: "تقبّل الهزيمة بسلام...",
+        badge: "نهاية الماتش 🌅",
+      });
+      if (!shown) window.LammaAudio.meme("hee_hee", "win");
       api.confetti();
     } else {
       window.LammaStore.incrementMatchPlayed();

@@ -61,7 +61,7 @@ window.LammaGames.quiz = (function () {
     st.chosenIdx = null;
     st.phase = "play";
     startQuestionTimer();
-    window.LammaAudio.click();
+    window.LammaAudio.meme("round_start", "click");
     render();
   }
 
@@ -122,13 +122,23 @@ window.LammaGames.quiz = (function () {
       rec.lastSpeed = speedBonus;
       rec.pts += rec.lastGain;
       rec.timeBonus += speedBonus;
-      window.LammaAudio.meme("nice", "correct");
+      if (rec.streak >= 2) window.LammaAudio.combo(rec.streak, "correct");
+      else window.LammaAudio.meme("nice", "correct");
     } else {
+      const brokenStreak = rec.streak;
       rec.streak = 0;
       rec.lastGain = 0;
       rec.lastMult = 1;
       rec.lastSpeed = 0;
-      window.LammaAudio.meme("fahh", "wrong");
+      if (brokenStreak >= 3) {
+        const shown = window.LammaMontage && window.LammaMontage.trigger("wtf", {
+          caption: "انكسر الكومبو!",
+          badge: "سلسلة " + brokenStreak + " راحت! 🤯",
+        });
+        if (!shown) window.LammaAudio.meme("fahh", "wrong");
+      } else {
+        window.LammaAudio.meme("fahh", "wrong");
+      }
     }
     render();
   }

@@ -225,6 +225,7 @@
 
   function goHome() {
     window.LammaAudio.stopAllMemes();
+    if (window.LammaMontage) window.LammaMontage.hide();
     if (window.LammaVoice) window.LammaVoice.stop();
     window.LammaAudio.click();
     if (activeGame && activeGame.destroy) activeGame.destroy();
@@ -822,6 +823,7 @@
     },
     onAppPause: function () {
       window.LammaAudio.stopAllMemes();
+      if (window.LammaMontage) window.LammaMontage.hide();
       if (window.LammaVoice) window.LammaVoice.stop();
       if (activeGame && activeGame.pause) activeGame.pause();
     },
@@ -833,6 +835,7 @@
       const on = window.LammaStore.toggleSound();
       if (!on) {
         window.LammaAudio.stopAllMemes();
+        if (window.LammaMontage) window.LammaMontage.hide();
         if (window.LammaVoice) window.LammaVoice.stop();
       }
       renderSoundIcons();

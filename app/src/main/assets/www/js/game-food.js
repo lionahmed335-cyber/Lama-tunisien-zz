@@ -59,6 +59,7 @@ window.LammaGames.food = (function () {
       finished: false,
       serving: false,
       shuffledOnce: false,
+      inPreview: true,
       previewMsLeft: PREVIEW_MS,
       hidden: false,
       surprise: false,
@@ -126,10 +127,12 @@ window.LammaGames.food = (function () {
 
   function endPreview(laneIdx) {
     const lane = st && st.lanes[laneIdx];
-    if (!lane || lane.previewMsLeft <= 0) return;
+    if (!lane || !lane.inPreview) return;
+    lane.inPreview = false;
     lane.previewMsLeft = 0;
     lane.built = [];
     lane.hidden = true;
+    window.LammaAudio.stopMeme("suspense");
     window.LammaAudio.reveal();
     updateLaneUi(laneIdx);
     const laneEl = root && root.querySelector("#food-lane-" + laneIdx);
@@ -172,7 +175,7 @@ window.LammaGames.food = (function () {
     }
     st.phase = "play";
     st.winnerIdx = null;
-    window.LammaAudio.reveal();
+    window.LammaAudio.meme("round_start", "reveal");
     render();
 
     clearAllTimers();
@@ -180,7 +183,7 @@ window.LammaGames.food = (function () {
       if (paused || !st || st.phase !== "play") return;
       st.lanes.forEach(function (lane, idx) {
         if (lane.finished || lane.serving) return;
-        if (lane.previewMsLeft > 0) {
+        if (lane.inPreview && lane.previewMsLeft > 0) {
           const prevSec = Math.ceil(lane.previewMsLeft / 100);
           const prevWhole = Math.ceil(lane.previewMsLeft / 1000);
           lane.previewMsLeft = Math.max(0, lane.previewMsLeft - 100);
@@ -193,6 +196,7 @@ window.LammaGames.food = (function () {
             barEl.classList.toggle("danger", nextWhole <= 3);
           }
           if (nextWhole !== prevWhole || prevSec === 100) {
+            if (nextWhole === 6 && idx === 0) window.LammaAudio.meme("suspense", null, { volume: 0.48 });
             if (nextWhole > 0 && nextWhole <= 3) window.LammaAudio.tick();
             const pEl = root && root.querySelector("#food-preview-sec-" + idx);
             if (pEl) {
@@ -218,7 +222,7 @@ window.LammaGames.food = (function () {
   function tapIngredient(laneIdx, key, btnEl) {
     if (!st || st.phase !== "play" || paused) return;
     const lane = st.lanes[laneIdx];
-    if (!lane || lane.finished || lane.serving || lane.previewMsLeft > 0) return;
+    if (!lane || lane.finished || lane.serving || lane.inPreview) return;
     const recipe = lane.deck[lane.orderIdx];
     const expected = recipe.layers[lane.built.length];
 
@@ -227,12 +231,12 @@ window.LammaGames.food = (function () {
       lane.built.push(key);
       lane.combo += 1;
       lane.shuffledOnce = false;
-      window.LammaAudio.place();
 
       if (lane.built.length >= recipe.layers.length) {
-        // Order complete — celebratory serve fly-away before next preview!
+        // Order complete — iconic burger meme for burgers/surprise orders, nice for others!
         lane.serving = true;
-        window.LammaAudio.meme("nice", "correct");
+        const isBurgerOrder = lane.surprise || /برغ|برج/.test(recipe.name || "");
+        window.LammaAudio.meme(isBurgerOrder ? "burger_eggplant" : "nice", "correct");
         updateLaneUi(laneIdx);
         const laneEl = root && root.querySelector("#food-lane-" + laneIdx);
         if (laneEl) {
@@ -262,6 +266,7 @@ window.LammaGames.food = (function () {
           if (lane.surprise) window.LammaAudio.bonus();
           lane.buttons = padButtonsForRecipe(nextRec, st.diff);
           lane.hidden = false;
+          lane.inPreview = true;
           lane.previewMsLeft = PREVIEW_MS;
           updateLaneUi(laneIdx);
         }, 620);
@@ -272,6 +277,7 @@ window.LammaGames.food = (function () {
         lane.buttons = window.LammaStore.shuffle(lane.buttons);
         lane.shuffledOnce = true;
       }
+      window.LammaAudio.combo(lane.combo, "place");
       updateLaneUi(laneIdx);
       const laneEl = root && root.querySelector("#food-lane-" + laneIdx);
       if (laneEl && lane.combo >= 3) {
@@ -331,6 +337,14 @@ window.LammaGames.food = (function () {
       }
       window.LammaStore.addWins([lane.player.id], 1);
       st.phase = "result";
+      if (lane.errors >= 4 && window.LammaMontage && window.LammaMontage.trigger("peace", {
+        caption: "الكوزينة نجات بصعوبة!",
+        badge: "صوت الرحمة 🌅",
+      })) {
+        api.confetti();
+        render();
+        return;
+      }
       window.LammaAudio.meme("hee_hee", "win");
       api.confetti();
       render();
@@ -341,6 +355,15 @@ window.LammaGames.food = (function () {
     st.winnerIdx = firstFinishedIdx;
     window.LammaStore.addWins([st.lanes[firstFinishedIdx].player.id], 1);
     st.phase = "result";
+    const winLane = st.lanes[firstFinishedIdx];
+    if (winLane.errors >= 4 && window.LammaMontage && window.LammaMontage.trigger("peace", {
+      caption: "فاز بأعجوبة!",
+      badge: "صوت الرحمة 🌅",
+    })) {
+      api.confetti();
+      render();
+      return;
+    }
     window.LammaAudio.meme("hee_hee", "win");
     api.confetti();
     render();
@@ -351,7 +374,7 @@ window.LammaGames.food = (function () {
     const layersMeta = window.LammaIcons.foodLayers;
     const recipe = lane.deck[lane.orderIdx];
     const totalSec = (lane.elapsedMs / 1000) + lane.penaltySec;
-    const isPreview = lane.previewMsLeft > 0;
+    const isPreview = Boolean(lane.inPreview);
     const showHiddenOverlay = !isPreview;
     const previewPct = Math.max(0, (lane.previewMsLeft / PREVIEW_MS) * 100);
     const previewSec = Math.ceil(lane.previewMsLeft / 1000);

@@ -70,7 +70,7 @@ window.LammaGames.memory = (function () {
       st.scores.push({ player: p2, pairs: 0, pts: 0, streak: 0, maxStreak: 0 });
     }
     st.phase = "play";
-    window.LammaAudio.click();
+    window.LammaAudio.meme("round_start", "click");
     render();
 
     clearTimers();
@@ -104,7 +104,13 @@ window.LammaGames.memory = (function () {
       st.cards[a] = st.cards[b];
       st.cards[b] = tmp;
       api.toast("🔀 تبديل صف! ركّز في الصف " + (rowIdx + 1) + "!");
-      window.LammaAudio.meme("shocked", "reveal");
+      const shown = window.LammaMontage && window.LammaMontage.trigger("suspect", {
+        chance: 0.7,
+        caption: "بدّلنا الكروت!",
+        badge: "فخ الذاكرة 🔀",
+        durationMs: 1500,
+      });
+      if (!shown) window.LammaAudio.meme("shocked", "reveal");
       render();
     }
   }
@@ -138,7 +144,8 @@ window.LammaGames.memory = (function () {
       const mult = Math.min(2.0, +(1 + (cur.streak - 1) * 0.25).toFixed(2));
       cur.pts += Math.round(100 * mult);
       st.flipped = [];
-      window.LammaAudio.meme("nice", "match");
+      if (cur.streak >= 2) window.LammaAudio.combo(cur.streak, "match");
+      else window.LammaAudio.meme("nice", "match");
 
       const el1 = root.querySelector('[data-pos="' + i1 + '"]');
       const el2 = root.querySelector('[data-pos="' + i2 + '"]');
@@ -155,7 +162,7 @@ window.LammaGames.memory = (function () {
     } else {
       cur.streak = 0;
       st.lock = true;
-      window.LammaAudio.wrong();
+      window.LammaAudio.meme("slap", "wrong");
       flipBackTimeout = setTimeout(function () {
         c1.flipped = false;
         c2.flipped = false;
@@ -201,7 +208,11 @@ window.LammaGames.memory = (function () {
     st.resultReason = reason;
     st.phase = "result";
     if (st.mode === "1p" && !didWinAll) {
-      window.LammaAudio.meme("fahh", "wrong");
+      const shown = window.LammaMontage && window.LammaMontage.trigger("peace", {
+        caption: "وفات المحاولات...",
+        badge: "صوت الرحمة 🌅",
+      });
+      if (!shown) window.LammaAudio.meme("fahh", "wrong");
     } else {
       window.LammaAudio.meme("hee_hee", "win");
       api.confetti();
