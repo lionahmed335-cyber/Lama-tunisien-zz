@@ -8,12 +8,12 @@
       desc: "اكتشف شكون يمثّل وما يعرفش الكلمة التونسية السرية!",
       players: "3-8 لاعبين",
       mode: "تمرير الهاتف",
-      accent: "#0B6B73",
-      accentDark: "#06444A",
-      soft: "#E0F2F4",
-      grad: "linear-gradient(135deg, #0E8A94 0%, #1F4E78 100%)",
-      cardBg: "linear-gradient(180deg, #F6FCFC 0%, #E7F4F6 100%)",
-      border: "#9CD0D6",
+      accent: "#28B5BE",
+      accentDark: "#0B6B73",
+      soft: "rgba(40, 181, 190, 0.16)",
+      grad: "linear-gradient(135deg, #1698A3 0%, #0E5869 100%)",
+      cardBg: "linear-gradient(160deg, #102B31 0%, #0C171E 100%)",
+      border: "rgba(232, 193, 110, 0.44)",
     },
     {
       id: "food",
@@ -22,12 +22,12 @@
       desc: "حضّر برغر، ملاوي، شباتي، بريك وكفتاجي قبل ما يغلبك الوقت!",
       players: "لاعب أو لاعبين",
       mode: "شاشة مشتركة",
-      accent: "#D94826",
-      accentDark: "#9E2E14",
-      soft: "#FFE8DE",
-      grad: "linear-gradient(135deg, #E85D2A 0%, #D99416 100%)",
-      cardBg: "linear-gradient(180deg, #FFFBF6 0%, #FFECE0 100%)",
-      border: "#F3BE9E",
+      accent: "#F07A43",
+      accentDark: "#B83B1A",
+      soft: "rgba(240, 122, 67, 0.16)",
+      grad: "linear-gradient(135deg, #E2622B 0%, #B8351D 100%)",
+      cardBg: "linear-gradient(160deg, #2D1810 0%, #170F0D 100%)",
+      border: "rgba(232, 193, 110, 0.44)",
     },
     {
       id: "quiz",
@@ -36,12 +36,12 @@
       desc: "90 سؤال تونسي وعام مع سلاسل نقاط ومكافآت سرعة.",
       players: "1-4 لاعبين",
       mode: "شاشة مشتركة",
-      accent: "#4834A6",
-      accentDark: "#2E1E7A",
-      soft: "#EEEBFF",
-      grad: "linear-gradient(135deg, #4F3CC9 0%, #8E3CA8 100%)",
-      cardBg: "linear-gradient(180deg, #FBFAFF 0%, #EFEBFF 100%)",
-      border: "#C4B7F5",
+      accent: "#A48CF8",
+      accentDark: "#5339B8",
+      soft: "rgba(164, 140, 248, 0.16)",
+      grad: "linear-gradient(135deg, #6949D6 0%, #8E3CA8 100%)",
+      cardBg: "linear-gradient(160deg, #22183A 0%, #120E20 100%)",
+      border: "rgba(232, 193, 110, 0.44)",
     },
     {
       id: "memory",
@@ -50,26 +50,26 @@
       desc: "اقلب كروت الزليج التونسي ولقّي الأزواج بأقل محاولات.",
       players: "لاعب أو لاعبين",
       mode: "شاشة مشتركة",
-      accent: "#1C7C54",
-      accentDark: "#125438",
-      soft: "#E1F5EB",
-      grad: "linear-gradient(135deg, #1E8A5C 0%, #159895 100%)",
-      cardBg: "linear-gradient(180deg, #F6FCF9 0%, #E2F4EB 100%)",
-      border: "#9CD4B8",
+      accent: "#3DC48C",
+      accentDark: "#1A7C54",
+      soft: "rgba(61, 196, 140, 0.16)",
+      grad: "linear-gradient(135deg, #1E9464 0%, #126C69 100%)",
+      cardBg: "linear-gradient(160deg, #0F2B21 0%, #0A1714 100%)",
+      border: "rgba(232, 193, 110, 0.44)",
     },
     {
       id: "chess",
       title: "الشطرنج المحلي",
       mood: "☕ قهوة المدينة الأصيلة",
-      desc: "ماتش كلاسيكي بقوانين كاملة وساعة ووضع طاولة القهوة.",
-      players: "لاعبان",
+      desc: "ماتش كلاسيكي بقوانين كاملة وساعة وضد الحاسوب.",
+      players: "1-2 لاعبين",
       mode: "شاشة مشتركة",
-      accent: "#6B3E26",
-      accentDark: "#422414",
-      soft: "#F1E5D8",
-      grad: "linear-gradient(135deg, #7A4728 0%, #B88424 100%)",
-      cardBg: "linear-gradient(180deg, #FCF8F3 0%, #EFE2D2 100%)",
-      border: "#D4B694",
+      accent: "#E3B354",
+      accentDark: "#9E6E14",
+      soft: "rgba(227, 179, 84, 0.16)",
+      grad: "linear-gradient(135deg, #C98E2A 0%, #7A4B1A 100%)",
+      cardBg: "linear-gradient(160deg, #2A1B12 0%, #150F0B 100%)",
+      border: "rgba(232, 193, 110, 0.48)",
     },
   ];
 
@@ -79,6 +79,17 @@
   let draftPlayers = [];
   let confirmCallback = null;
   let toastTimer = null;
+  let tournamentState = {
+    active: false,
+    games: [],
+    gameIdx: 0,
+    playerIds: [],
+    scores: {},
+  };
+  let tournDraft = {
+    games: ["outloop", "food", "quiz"],
+    playerIds: [],
+  };
 
   const $ = function (id) { return document.getElementById(id); };
 
@@ -150,6 +161,8 @@
     $("hub-logo").innerHTML = `<img src="images/logo.png" alt="شعار لمة تونسية" class="brand-logo-img" />`;
     $("trophy-icon").innerHTML = window.LammaIcons.ui.trophy;
     $("roster-count-label").textContent = players.length + " لاعبين حاضرين (2 إلى 8 محفوظين على الجهاز)";
+    const luxSub = $("lux-players-sub");
+    if (luxSub) luxSub.textContent = players.length + " لاعبين حاضرين • ألقاب";
 
     $("hub-player-chips").innerHTML = players.map(function (p) {
       return `
@@ -194,6 +207,20 @@
     renderSoundIcons();
   }
 
+  function openGamesView() {
+    window.LammaAudio.click();
+    $("hub-view").classList.remove("active");
+    $("games-view").classList.add("active");
+    const sc = $("games-view").querySelector(".games-hub-scroll");
+    if (sc) sc.scrollTop = 0;
+  }
+
+  function closeGamesView() {
+    window.LammaAudio.click();
+    $("games-view").classList.remove("active");
+    $("hub-view").classList.add("active");
+  }
+
   function openGame(gameId) {
     const mod = window.LammaGames[gameId];
     if (!mod) return;
@@ -203,10 +230,12 @@
     activeGameId = gameId;
     activeGame = mod;
     $("hub-view").classList.remove("active");
+    $("games-view").classList.remove("active");
     $("game-view").setAttribute("data-theme", gameId);
     $("game-view").classList.add("active");
     $("game-stage").scrollTop = 0;
 
+    updateTournBanner();
     mod.mount($("game-stage"), {
       setHeader: function (title, subtitle) {
         $("game-header-title").textContent = title || "";
@@ -214,13 +243,27 @@
       },
       toast: showToast,
       confetti: launchConfetti,
-      goHome: goHome,
+      goHome: requestGoHome,
       confirm: openConfirm,
+      isTournament: function () { return tournamentState.active; },
+      onGameResult: handleTournamentResult,
+      nextTournamentGame: advanceTournamentGame,
     });
 
-    if (!window.LammaStore.isTutorialSkipped(gameId)) {
+    if (!window.LammaStore.isTutorialSkipped(gameId) && !tournamentState.active) {
       openTutorial(gameId);
     }
+  }
+
+  function requestGoHome() {
+    if (tournamentState.active) {
+      openConfirm("إنهاء السهرة؟", "إنت في وسط بطولة سهرة متكاملة. متأكد تحب ترجع للرئيسية وتلغي البطولة؟", function () {
+        resetTournament();
+        goHome();
+      });
+      return;
+    }
+    goHome();
   }
 
   function goHome() {
@@ -231,9 +274,11 @@
     if (activeGame && activeGame.destroy) activeGame.destroy();
     activeGame = null;
     activeGameId = null;
+    updateTournBanner();
     $("game-stage").innerHTML = "";
     $("game-view").removeAttribute("data-theme");
     $("game-view").classList.remove("active");
+    $("games-view").classList.remove("active");
     $("hub-view").classList.add("active");
     renderHub();
   }
@@ -251,11 +296,15 @@
 
     $("scoreboard-list").innerHTML = sorted.map(function (p, i) {
       const rCls = i === 0 ? "rank-1" : (i === 1 ? "rank-2" : (i === 2 ? "rank-3" : ""));
+      const title = window.LammaStore.getPlayerTitle(p, i === 0);
       return `
         <div class="score-row ${rCls}">
           <span class="rank-badge">${i + 1}</span>
           ${window.LammaIcons.playerAvatar(p.avatarId, p.color, 36)}
-          <span class="score-row-name">${esc(p.name)}</span>
+          <div class="score-row-info">
+            <span class="score-row-name">${esc(p.name)}</span>
+            ${title ? `<span class="score-title-badge">${esc(title)}</span>` : ""}
+          </div>
           <span class="score-row-wins">🏆 ${p.wins}</span>
         </div>`;
     }).join("");
@@ -802,6 +851,366 @@
     });
   }
 
+  /* ==================== SETTINGS & CUSTOMIZATION MODAL ==================== */
+  function applyUiMode(mode) {
+    const valid = mode === "dark" ? "dark" : "light";
+    document.body.setAttribute("data-ui-mode", valid);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute("content", valid === "light" ? "#FAF5EA" : "#120E0C");
+    try {
+      if (window.AndroidBridge && typeof window.AndroidBridge.setSystemBars === "function") {
+        window.AndroidBridge.setSystemBars(valid === "dark");
+      }
+    } catch (_) {}
+  }
+
+  function applyReducedMotion(on) {
+    document.body.classList.toggle("reduced-motion", Boolean(on));
+  }
+
+  function openSettingsModal() {
+    window.LammaAudio.click();
+    renderSettingsModal();
+    $("settings-modal").classList.remove("hidden");
+  }
+
+  function closeSettingsModal() {
+    $("settings-modal").classList.add("hidden");
+  }
+
+  function renderSettingsModal() {
+    const s = window.LammaStore.getSettings();
+    const uiMode = s.uiMode === "dark" ? "dark" : "light";
+    const sfxPct = Math.round((s.sfxVolume !== undefined ? s.sfxVolume : 0.9) * 100);
+    const memePct = Math.round((s.memeVolume !== undefined ? s.memeVolume : 0.92) * 100);
+    const freq = s.memeFrequency || "balanced";
+    const reduced = Boolean(s.reducedMotion);
+    const body = $("settings-modal-body");
+    if (!body) return;
+
+    body.innerHTML = `
+      <div class="setting-group">
+        <span class="setting-label">💎 مظهر التصميم</span>
+        <div class="option-grid ui-mode-grid">
+          <button type="button" class="option-chip gold-sel ${uiMode === "light" ? "selected" : ""}" data-uimode="light">☀️ أبيض ملكي فخم</button>
+          <button type="button" class="option-chip ${uiMode === "dark" ? "selected" : ""}" data-uimode="dark">🌙 أسود مخملي (السابق)</button>
+        </div>
+      </div>
+
+      <div class="setting-group">
+        <div class="setting-row-head">
+          <strong class="setting-label">🔊 صوت المؤثرات والأزرار</strong>
+          <span class="mini-badge" id="lbl-sfx-pct">${sfxPct}%</span>
+        </div>
+        <input type="range" id="rng-sfx-vol" class="lamma-slider" min="0" max="100" step="5" value="${sfxPct}" aria-label="مستوى صوت المؤثرات" />
+      </div>
+
+      <div class="setting-group">
+        <div class="setting-row-head">
+          <strong class="setting-label">😂 صوت الميمز والمونتاج</strong>
+          <span class="mini-badge" id="lbl-meme-pct">${memePct}%</span>
+        </div>
+        <input type="range" id="rng-meme-vol" class="lamma-slider" min="0" max="100" step="5" value="${memePct}" aria-label="مستوى صوت الميمز" />
+      </div>
+
+      <div class="setting-group">
+        <span class="setting-label">🎭 وتيرة ظهور صور الميمز</span>
+        <div class="option-grid three-cols">
+          <button type="button" class="option-chip ${freq === "rare" ? "selected" : ""}" data-mfreq="rare">نادر</button>
+          <button type="button" class="option-chip gold-sel ${freq === "balanced" ? "selected" : ""}" data-mfreq="balanced">متوازن</button>
+          <button type="button" class="option-chip ${freq === "often" ? "selected" : ""}" data-mfreq="often">كثير</button>
+        </div>
+      </div>
+
+      <div class="setting-toggle-row">
+        <div>
+          <strong class="setting-label">✨ تقليل الحركة (وضع هادئ)</strong>
+          <small class="muted-text">يخفّف المؤثرات والانتقالات للهواتف الضعيفة أو للراحة</small>
+        </div>
+        <button type="button" id="btn-toggle-reduced" class="pill-btn ${reduced ? "teal-pill" : "teal-outline-pill"}">${reduced ? "مفعّل" : "موقف"}</button>
+      </div>`;
+
+    const sfxInput = body.querySelector("#rng-sfx-vol");
+    if (sfxInput) {
+      sfxInput.oninput = function () {
+        const pct = Number(sfxInput.value);
+        window.LammaStore.setSfxVolume(pct / 100);
+        const lbl = body.querySelector("#lbl-sfx-pct");
+        if (lbl) lbl.textContent = pct + "%";
+      };
+      sfxInput.onchange = function () { window.LammaAudio.click(); };
+    }
+    const memeInput = body.querySelector("#rng-meme-vol");
+    if (memeInput) {
+      memeInput.oninput = function () {
+        const pct = Number(memeInput.value);
+        window.LammaStore.setMemeVolume(pct / 100);
+        const lbl = body.querySelector("#lbl-meme-pct");
+        if (lbl) lbl.textContent = pct + "%";
+      };
+    }
+    body.querySelectorAll("[data-uimode]").forEach(function (btn) {
+      btn.onclick = function () {
+        const picked = btn.dataset.uimode === "dark" ? "dark" : "light";
+        window.LammaStore.setUiMode(picked);
+        applyUiMode(picked);
+        window.LammaAudio.reveal();
+        renderSettingsModal();
+        showToast(picked === "light" ? "تم تفعيل التصميم الأبيض الملكي ☀️" : "تم تفعيل التصميم الأسود المخملي 🌙");
+      };
+    });
+    body.querySelectorAll("[data-mfreq]").forEach(function (btn) {
+      btn.onclick = function () {
+        window.LammaAudio.click();
+        window.LammaStore.setMemeFrequency(btn.dataset.mfreq);
+        renderSettingsModal();
+      };
+    });
+    const redBtn = body.querySelector("#btn-toggle-reduced");
+    if (redBtn) {
+      redBtn.onclick = function () {
+        const on = window.LammaStore.toggleReducedMotion();
+        applyReducedMotion(on);
+        window.LammaAudio.click();
+        renderSettingsModal();
+        showToast(on ? "تم تفعيل الوضع الهادئ ✨" : "الحركات الكاملة مفعّلة");
+      };
+    }
+  }
+
+  /* ==================== TOURNAMENT MODE (سهرة متكاملة) ==================== */
+  function resetTournament() {
+    tournamentState = { active: false, games: [], gameIdx: 0, playerIds: [], scores: {} };
+    updateTournBanner();
+  }
+
+  function updateTournBanner() {
+    const el = $("tourn-banner");
+    if (!el) return;
+    if (!tournamentState.active) {
+      el.classList.add("hidden");
+      el.innerHTML = "";
+      return;
+    }
+    const esc = window.LammaStore.escapeHtml;
+    const total = tournamentState.games.length;
+    const idx = Math.min(tournamentState.gameIdx + 1, total);
+    const ranked = tournamentState.playerIds
+      .map(function (id) { return { p: window.LammaStore.getPlayer(id), pts: tournamentState.scores[id] || 0 }; })
+      .sort(function (a, b) { return b.pts - a.pts; });
+    const leader = ranked[0];
+    el.classList.remove("hidden");
+    el.innerHTML = `
+      <span class="tourn-prog-pill">🏆 السهرة: لعبة ${idx} من ${total}</span>
+      ${leader ? `<span class="tourn-leader-pill">المتصدر: <strong>${esc(leader.p.name)}</strong> (${leader.pts} ن)</span>` : ""}`;
+  }
+
+  function handleTournamentResult(gameId, ptsMap, participantIds) {
+    if (!tournamentState.active) return;
+    if (ptsMap && typeof ptsMap === "object") {
+      Object.keys(ptsMap).forEach(function (pid) {
+        if (tournamentState.scores[pid] === undefined) tournamentState.scores[pid] = 0;
+        tournamentState.scores[pid] += Number(ptsMap[pid]) || 0;
+      });
+    }
+    if (Array.isArray(participantIds)) {
+      participantIds.forEach(function (pid) {
+        if (tournamentState.scores[pid] === undefined) tournamentState.scores[pid] = 0;
+      });
+    }
+    updateTournBanner();
+  }
+
+  function advanceTournamentGame() {
+    if (!tournamentState.active) return;
+    window.LammaAudio.stopAllMemes();
+    if (window.LammaMontage) window.LammaMontage.hide();
+    if (tournamentState.gameIdx + 1 < tournamentState.games.length) {
+      tournamentState.gameIdx += 1;
+      const nextId = tournamentState.games[tournamentState.gameIdx];
+      openGame(nextId);
+    } else {
+      showTournamentPodium();
+    }
+  }
+
+  function openTournamentModal() {
+    window.LammaAudio.click();
+    const players = window.LammaStore.getPlayers();
+    tournDraft.playerIds = players.slice(0, Math.min(players.length, 6)).map(function (p) { return p.id; });
+    if (tournDraft.games.length < 2) tournDraft.games = ["outloop", "food", "quiz"];
+    $("tourn-modal-badge").textContent = "بطولة اللمة 🏆";
+    $("tourn-modal-title").textContent = "إعداد السهرة المتكاملة";
+    renderTournamentSetup();
+    $("tournament-modal").classList.remove("hidden");
+  }
+
+  function closeTournamentModal() {
+    $("tournament-modal").classList.add("hidden");
+  }
+
+  function renderTournamentSetup() {
+    const esc = window.LammaStore.escapeHtml;
+    const players = window.LammaStore.getPlayers();
+    const body = $("tournament-modal-body");
+    if (!body) return;
+    const validGames = tournDraft.games.length >= 2;
+    const validPlayers = tournDraft.playerIds.length >= 2;
+
+    body.innerHTML = `
+      <div>
+        <span class="setup-group-label">1. اختار الألعاب (${tournDraft.games.length} / 5) — على الأقل لعبتين</span>
+        <div class="tourn-games-pick">
+          ${GAMES_CATALOG.map(function (g) {
+            const on = tournDraft.games.includes(g.id);
+            const order = on ? (tournDraft.games.indexOf(g.id) + 1) : null;
+            return `
+              <button type="button" class="tourn-game-chip ${on ? "is-selected" : ""}" data-tg="${g.id}">
+                <span class="tg-order">${order ? order : "+"}</span>
+                <span class="tg-title">${esc(g.title)}</span>
+              </button>`;
+          }).join("")}
+        </div>
+      </div>
+
+      <div>
+        <span class="setup-group-label">2. اختار المشاركين (${tournDraft.playerIds.length}) — من 2 إلى 8</span>
+        <div class="option-grid">
+          ${players.map(function (p) {
+            const on = tournDraft.playerIds.includes(p.id);
+            return `
+              <button type="button" class="option-chip ${on ? "selected" : ""}" data-tp="${esc(p.id)}">
+                ${window.LammaIcons.playerAvatar(p.avatarId, p.color, 24)} ${esc(p.name)}
+              </button>`;
+          }).join("")}
+        </div>
+      </div>
+
+      <div class="modal-footer-row" style="margin-top:8px;">
+        <button type="button" class="pill-btn teal-outline-pill" id="tourn-cancel">إلغاء</button>
+        <button type="button" class="pill-btn gold-pill btn-lively-glow" id="tourn-start" ${validGames && validPlayers ? "" : "disabled"}>ابدأ البطولة (${tournDraft.games.length} ألعاب) 🚀</button>
+      </div>`;
+
+    body.querySelectorAll("[data-tg]").forEach(function (btn) {
+      btn.onclick = function () {
+        window.LammaAudio.click();
+        const gid = btn.dataset.tg;
+        if (tournDraft.games.includes(gid)) {
+          tournDraft.games = tournDraft.games.filter(function (x) { return x !== gid; });
+        } else {
+          tournDraft.games.push(gid);
+        }
+        renderTournamentSetup();
+      };
+    });
+    body.querySelectorAll("[data-tp]").forEach(function (btn) {
+      btn.onclick = function () {
+        window.LammaAudio.click();
+        const pid = btn.dataset.tp;
+        if (tournDraft.playerIds.includes(pid)) {
+          tournDraft.playerIds = tournDraft.playerIds.filter(function (x) { return x !== pid; });
+        } else {
+          tournDraft.playerIds.push(pid);
+        }
+        renderTournamentSetup();
+      };
+    });
+    const cancelBtn = body.querySelector("#tourn-cancel");
+    if (cancelBtn) cancelBtn.onclick = closeTournamentModal;
+    const startBtn = body.querySelector("#tourn-start");
+    if (startBtn) {
+      startBtn.onclick = function () {
+        if (tournDraft.games.length < 2 || tournDraft.playerIds.length < 2) return;
+        const scores = {};
+        tournDraft.playerIds.forEach(function (id) { scores[id] = 0; });
+        tournamentState = {
+          active: true,
+          games: tournDraft.games.slice(),
+          gameIdx: 0,
+          playerIds: tournDraft.playerIds.slice(),
+          scores: scores,
+        };
+        closeTournamentModal();
+        window.LammaAudio.meme("round_start", "win");
+        openGame(tournamentState.games[0]);
+      };
+    }
+  }
+
+  function showTournamentPodium() {
+    const esc = window.LammaStore.escapeHtml;
+    const ranked = tournamentState.playerIds
+      .map(function (id) {
+        return { p: window.LammaStore.getPlayer(id), pts: tournamentState.scores[id] || 0 };
+      })
+      .sort(function (a, b) { return b.pts - a.pts; });
+
+    // Award bonus crown win to overall tournament champion
+    if (ranked.length > 0 && ranked[0].pts > 0) {
+      const topPts = ranked[0].pts;
+      const champs = ranked.filter(function (x) { return x.pts === topPts; }).map(function (x) { return x.p.id; });
+      window.LammaStore.addWins(champs, 1);
+    }
+
+    const first = ranked[0] || null;
+    const second = ranked[1] || null;
+    const third = ranked[2] || null;
+
+    resetTournament();
+    if (activeGame && activeGame.destroy) activeGame.destroy();
+    activeGame = null;
+    activeGameId = null;
+    $("game-stage").innerHTML = "";
+    $("game-view").removeAttribute("data-theme");
+    $("game-view").classList.remove("active");
+    $("hub-view").classList.add("active");
+    renderHub();
+
+    $("tourn-modal-badge").textContent = "نهاية السهرة 🎉";
+    $("tourn-modal-title").textContent = "منصة التتويج";
+
+    function colHtml(entry, cls, medal, rankNum) {
+      if (!entry) return "";
+      return `
+        <div class="podium-col ${cls}">
+          <div class="podium-avatar">${window.LammaIcons.playerAvatar(entry.p.avatarId, entry.p.color, cls === "p1" ? 64 : 50)}</div>
+          <span class="podium-medal">${medal}</span>
+          <strong class="podium-name">${esc(entry.p.name)}</strong>
+          <span class="podium-pts">${entry.pts} نقطة</span>
+          <div class="podium-block">${rankNum}</div>
+        </div>`;
+    }
+
+    const body = $("tournament-modal-body");
+    body.innerHTML = `
+      <div class="tourn-podium">
+        ${colHtml(second, "p2", "🥈", 2)}
+        ${colHtml(first, "p1", "🥇", 1)}
+        ${colHtml(third, "p3", "🥉", 3)}
+      </div>
+      ${ranked.length > 3 ? `
+        <div class="tourn-rest-list">
+          ${ranked.slice(3).map(function (r, idx) {
+            return `
+              <div class="score-row">
+                <span class="rank-badge">${idx + 4}</span>
+                ${window.LammaIcons.playerAvatar(r.p.avatarId, r.p.color, 30)}
+                <span class="score-row-name">${esc(r.p.name)}</span>
+                <span class="score-row-wins">${r.pts} ن</span>
+              </div>`;
+          }).join("")}
+        </div>` : ""}
+      <div class="modal-footer-row" style="margin-top:10px;">
+        <button type="button" class="pill-btn gold-pill full-w" id="podium-done">مبروك للبطل! رجوع للرئيسية 🏠</button>
+      </div>`;
+
+    $("tournament-modal").classList.remove("hidden");
+    window.LammaAudio.meme("hee_hee", "win");
+    launchConfetti();
+    const doneBtn = body.querySelector("#podium-done");
+    if (doneBtn) doneBtn.onclick = closeTournamentModal;
+  }
+
   /* ==================== ANDROID HARDWARE BACK & LIFECYCLE BRIDGE ==================== */
   window.LammaApp = {
     handleBack: function () {
@@ -812,13 +1221,16 @@
         return true;
       }
       if (!$("confirm-modal").classList.contains("hidden")) { closeConfirm(); return true; }
+      if (!$("settings-modal").classList.contains("hidden")) { closeSettingsModal(); return true; }
+      if (!$("tournament-modal").classList.contains("hidden")) { closeTournamentModal(); return true; }
       if (!$("theme-modal").classList.contains("hidden")) { closeThemeModal(); return true; }
       if (!$("meme-modal").classList.contains("hidden")) { closeMemeModal(); return true; }
       if (!$("tutorial-modal").classList.contains("hidden")) { closeTutorial(); return true; }
       if (!$("players-modal").classList.contains("hidden")) { closePlayersModal(); return true; }
       if (!$("scoreboard-drawer").classList.contains("hidden")) { closeScoreboard(); return true; }
       if (activeGame && activeGame.handleBack && activeGame.handleBack()) { return true; }
-      if (activeGame) { goHome(); return true; }
+      if (activeGame) { requestGoHome(); return true; }
+      if ($("games-view") && $("games-view").classList.contains("active")) { closeGamesView(); return true; }
       return false;
     },
     onAppPause: function () {
@@ -843,8 +1255,25 @@
       showToast(on ? "الصوت شغّال 🔊" : "الصوت مكتوم 🔇");
     };
     $("btn-game-sound").onclick = $("btn-sound-toggle").onclick;
+    const openGamesBtn = $("btn-open-games");
+    if (openGamesBtn) openGamesBtn.onclick = openGamesView;
+    const gamesBackBtn = $("btn-games-back");
+    if (gamesBackBtn) gamesBackBtn.onclick = closeGamesView;
+    const gamesScoreBtn = $("btn-games-scoreboard");
+    if (gamesScoreBtn) gamesScoreBtn.onclick = openScoreboard;
+    const openPlayersMenuBtn = $("btn-open-players-menu");
+    if (openPlayersMenuBtn) openPlayersMenuBtn.onclick = openPlayersModal;
+
     $("btn-bg-theme").onclick = openThemeModal;
     $("btn-close-theme").onclick = closeThemeModal;
+    const setBtn = $("btn-settings");
+    if (setBtn) setBtn.onclick = openSettingsModal;
+    const closeSetBtn = $("btn-close-settings");
+    if (closeSetBtn) closeSetBtn.onclick = closeSettingsModal;
+    const tournBtn = $("btn-tournament");
+    if (tournBtn) tournBtn.onclick = openTournamentModal;
+    const closeTournBtn = $("btn-close-tournament");
+    if (closeTournBtn) closeTournBtn.onclick = closeTournamentModal;
     $("btn-soundboard").onclick = openMemeModal;
     $("btn-close-meme").onclick = closeMemeModal;
     $("btn-meme-toggle").onclick = function () {
@@ -887,12 +1316,13 @@
         avatarId: idx % window.LammaIcons.AVATARS_COUNT,
         color: window.LammaStore.PLAYER_COLORS[idx % window.LammaStore.PLAYER_COLORS.length],
         wins: 0,
+        gameWins: {},
       });
       renderPlayersEditor();
     };
     $("btn-save-players").onclick = savePlayersModal;
 
-    $("btn-game-back").onclick = function () { goHome(); };
+    $("btn-game-back").onclick = function () { requestGoHome(); };
     $("btn-game-help").onclick = function () { if (activeGameId) openTutorial(activeGameId); };
 
     $("btn-close-tutorial").onclick = closeTutorial;
@@ -927,7 +1357,10 @@
   }
 
   document.addEventListener("DOMContentLoaded", function () {
-    applyBgTheme(window.LammaStore.getSettings().bgTheme || "classic");
+    const s = window.LammaStore.getSettings();
+    applyUiMode(s.uiMode || "light");
+    applyBgTheme(s.bgTheme || "classic");
+    applyReducedMotion(Boolean(s.reducedMotion));
     bindEvents();
     renderHub();
   });

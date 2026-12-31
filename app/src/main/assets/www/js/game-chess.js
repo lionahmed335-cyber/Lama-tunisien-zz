@@ -9,11 +9,19 @@ window.LammaGames.chess = (function () {
   let root = null;
   let api = null;
   let clockId = null;
+  let aiTimerId = null;
   let paused = false;
   let st = null;
 
+  function clearTimers() {
+    if (clockId) { clearInterval(clockId); clockId = null; }
+    if (aiTimerId) { clearTimeout(aiTimerId); aiTimerId = null; }
+  }
   function clearClock() {
     if (clockId) { clearInterval(clockId); clockId = null; }
+  }
+  function clearAiTimer() {
+    if (aiTimerId) { clearTimeout(aiTimerId); aiTimerId = null; }
   }
 
   function initialBoard() {
@@ -273,13 +281,263 @@ window.LammaGames.chess = (function () {
     return FILES[move.fc] + String(8 - move.fr);
   }
 
-  function resetSetup() {
+  function saveCurrentMatch() {
+    if (!st || st.phase !== "play" || st.gameOver) return;
+    window.LammaStore.saveChessMatch({
+      board: cloneBoard(st.board),
+      turn: st.turn,
+      castling: Object.assign({}, st.castling),
+      ep: st.ep ? Object.assign({}, st.ep) : null,
+      lastMove: st.lastMove ? Object.assign({}, st.lastMove) : null,
+      capturedByW: st.capturedByW.slice(),
+      capturedByB: st.capturedByB.slice(),
+      movesLog: st.movesLog.slice(-120),
+      posCounts: Object.assign({}, st.posCounts),
+      halfMoveClock: st.halfMoveClock,
+      wTime: st.wTime,
+      bTime: st.bTime,
+      whiteId: st.whiteId,
+      blackId: st.blackId,
+      clockSec: st.clockSec,
+      opponentMode: st.opponentMode,
+      aiLevel: st.aiLevel,
+      hintsEnabled: st.hintsEnabled,
+      flipBlackPieces: st.flipBlackPieces,
+      savedAt: Date.now(),
+    });
+  }
+
+  function startClockLoop() {
     clearClock();
+    if (st.clockSec > 0) {
+      clockId = setInterval(function () {
+        if (paused || !st || st.phase !== "play" || st.gameOver) return;
+        if (st.turn === "w") {
+          st.wTime = Math.max(0, st.wTime - 1);
+          if (st.wTime <= 0) {
+            finishGame("b", "وفى وقت الأبيض!");
+            return;
+          }
+        } else {
+          st.bTime = Math.max(0, st.bTime - 1);
+          if (st.bTime <= 0) {
+            finishGame("w", "وفى وقت الأسود!");
+            return;
+          }
+        }
+        updateClocksDom();
+      }, 1000);
+    }
+  }
+
+  function getAllLegalMoves(board, color, castling, ep) {
+    const out = [];
+    for (let r = 0; r < 8; r++) {
+      for (let c = 0; c < 8; c++) {
+        if (board[r][c] && board[r][c][0] === color) {
+          const ms = legalMovesForSquare(board, r, c, castling, ep);
+          for (let i = 0; i < ms.length; i++) out.push(ms[i]);
+        }
+      }
+    }
+    return out;
+  }
+
+  function evalBoardForBlack(board) {
+    let score = 0;
+    for (let r = 0; r < 8; r++) {
+      for (let c = 0; c < 8; c++) {
+        const p = board[r][c];
+        if (!p) continue;
+        const val = p[1] === "K" ? 1000 : (PIECE_VAL[p[1]] || 0);
+        // Subtle positional bonus: center control + pawn advance
+        const centerDist = Math.abs(r - 3.5) + Math.abs(c - 3.5);
+        const centerBonus = p[1] === "P" || p[1] === "N" || p[1] === "B" ? (3.5 - centerDist) * 0.08 : 0;
+        const advanceBonus = p[1] === "P" ? (p[0] === "b" ? r * 0.05 : (7 - r) * 0.05) : 0;
+        const total = val + centerBonus + advanceBonus;
+        score += p[0] === "b" ? total : -total;
+      }
+    }
+    return score;
+  }
+
+  function pickAiMove() {
+    const moves = getAllLegalMoves(st.board, "b", st.castling, st.ep);
+    if (moves.length === 0) return null;
+
+    if (st.aiLevel === "easy") {
+      const caps = moves.filter(function (m) { return m.capture; });
+      if (caps.length > 0 && Math.random() < 0.4) {
+        return caps[Math.floor(Math.random() * caps.length)];
+      }
+      return moves[Math.floor(Math.random() * moves.length)];
+    }
+
+    // Medium: 2-ply evaluation with random tie-breaking
+    let bestScore = -999999;
+    let bestMoves = [];
+    for (let i = 0; i < moves.length; i++) {
+      const m = moves[i];
+      const nextBoard = applyMoveToBoard(st.board, m, "Q");
+      const nextEp = m.doublePawn ? { r: (m.fr + m.tr) / 2, c: m.fc } : null;
+      const nextCast = Object.assign({}, st.castling);
+      const piece = st.board[m.fr][m.fc];
+      if (piece === "bK") { nextCast.bK = false; nextCast.bQ = false; }
+      if (m.fr === 0 && m.fc === 0) nextCast.bQ = false;
+      if (m.fr === 0 && m.fc === 7) nextCast.bK = false;
+
+      // Check immediate mate / stalemate
+      const wMoves = getAllLegalMoves(nextBoard, "w", nextCast, nextEp);
+      let score;
+      if (wMoves.length === 0) {
+        score = isInCheck(nextBoard, "w") ? 9999 : 0;
+      } else {
+        // Minimize over white's best immediate capture/response (fast shallow ply)
+        let worstForBlack = 999999;
+        // Evaluate top candidate replies (all captures + up to 10 quiet moves to keep instant on mobile)
+        const wCaps = wMoves.filter(function (wm) { return wm.capture || wm.promote; });
+        const wQuiet = wMoves.filter(function (wm) { return !wm.capture && !wm.promote; }).slice(0, 8);
+        const sample = wCaps.concat(wQuiet);
+        for (let j = 0; j < sample.length; j++) {
+          const b2 = applyMoveToBoard(nextBoard, sample[j], "Q");
+          const s2 = evalBoardForBlack(b2);
+          if (s2 < worstForBlack) worstForBlack = s2;
+        }
+        score = worstForBlack + (isInCheck(nextBoard, "w") ? 0.35 : 0) + (m.castle ? 0.25 : 0);
+      }
+
+      if (score > bestScore + 0.01) {
+        bestScore = score;
+        bestMoves = [m];
+      } else if (Math.abs(score - bestScore) <= 0.01) {
+        bestMoves.push(m);
+      }
+    }
+    return bestMoves[Math.floor(Math.random() * bestMoves.length)] || moves[0];
+  }
+
+  function maybeScheduleAiMove() {
+    clearAiTimer();
+    if (!st || st.phase !== "play" || st.gameOver || st.opponentMode !== "ai" || st.turn !== "b") {
+      if (st) st.aiThinking = false;
+      return;
+    }
+    st.aiThinking = true;
+    render();
+    aiTimerId = setTimeout(function () {
+      aiTimerId = null;
+      if (!st || st.phase !== "play" || st.gameOver || st.opponentMode !== "ai" || st.turn !== "b") return;
+      if (paused) {
+        maybeScheduleAiMove();
+        return;
+      }
+      const chosen = pickAiMove();
+      st.aiThinking = false;
+      if (chosen) {
+        executeMove(chosen, chosen.promote ? "Q" : null);
+      } else {
+        render();
+      }
+    }, 480);
+  }
+
+  function computeBoardHint() {
+    if (!st || !st.hintsEnabled || st.gameOver || st.aiThinking) return null;
+    if (isInCheck(st.board, st.turn)) {
+      return { text: "⚠️ ملكك في كش! احمِهِ أو تحرّك فوراً", bestCap: null };
+    }
+    if (st.selected && st.legal.length > 0) {
+      const promo = st.legal.find(function (m) { return m.promote; });
+      if (promo) return { text: "♟️ فرصة ترقية البيدق للملكة!", bestCap: promo };
+      const castle = st.legal.find(function (m) { return m.castle; });
+      if (castle) return { text: "🏰 التبييت متاح لتأمين الملك", bestCap: castle };
+      const caps = st.legal.filter(function (m) { return m.capture; });
+      if (caps.length > 0) {
+        caps.sort(function (a, b) {
+          const ta = st.board[a.tr][a.tc] || "wP";
+          const tb = st.board[b.tr][b.tc] || "wP";
+          return (PIECE_VAL[tb[1]] || 0) - (PIECE_VAL[ta[1]] || 0);
+        });
+        const best = caps[0];
+        const target = st.board[best.tr][best.tc];
+        const tVal = target ? (PIECE_VAL[target[1]] || 1) : 1;
+        return {
+          text: tVal >= 3 ? "💡 فرصة أكل قطعة ثمينة!" : "💡 تقدر تاكل بيدق في المربع الملوّن",
+          bestCap: best,
+        };
+      }
+      return null;
+    }
+
+    // General board hint when nothing selected
+    const all = getAllLegalMoves(st.board, st.turn, st.castling, st.ep);
+    const hasPromo = all.some(function (m) { return m.promote; });
+    if (hasPromo) return { text: "♟️ عندك بيدق قريب من الترقية في هذا الدور!", bestCap: null };
+    const goodCap = all.find(function (m) {
+      if (!m.capture) return false;
+      const dst = m.enPassant ? st.board[m.fr][m.tc] : st.board[m.tr][m.tc];
+      const src = st.board[m.fr][m.fc];
+      return dst && src && (PIECE_VAL[dst[1]] || 0) > (PIECE_VAL[src[1]] || 0);
+    });
+    if (goodCap) return { text: "💡 توجد فرصة أكل قطعة رابحة!", bestCap: null };
+    if (all.some(function (m) { return m.castle; })) return { text: "🏰 التبييت متاح الآن لحماية ملكك", bestCap: null };
+    if (st.movesLog.length < 6) return { text: "✨ سيطر على وسط الرقعة وطوّر الأحصنة والفيلة", bestCap: null };
+    return null;
+  }
+
+  function resumeSavedMatch() {
+    const saved = window.LammaStore.getSavedChessMatch();
+    if (!saved || !Array.isArray(saved.board) || saved.board.length !== 8) {
+      window.LammaStore.clearSavedChessMatch();
+      render();
+      return;
+    }
+    clearTimers();
+    st.board = cloneBoard(saved.board);
+    st.turn = saved.turn === "b" ? "b" : "w";
+    st.castling = saved.castling || { wK: true, wQ: true, bK: true, bQ: true };
+    st.ep = saved.ep || null;
+    st.lastMove = saved.lastMove || null;
+    st.capturedByW = Array.isArray(saved.capturedByW) ? saved.capturedByW.slice() : [];
+    st.capturedByB = Array.isArray(saved.capturedByB) ? saved.capturedByB.slice() : [];
+    st.movesLog = Array.isArray(saved.movesLog) ? saved.movesLog.slice() : [];
+    st.posCounts = saved.posCounts && typeof saved.posCounts === "object" ? Object.assign({}, saved.posCounts) : {};
+    st.halfMoveClock = Number(saved.halfMoveClock) || 0;
+    st.wTime = Number.isFinite(Number(saved.wTime)) ? Number(saved.wTime) : 600;
+    st.bTime = Number.isFinite(Number(saved.bTime)) ? Number(saved.bTime) : 600;
+    st.whiteId = saved.whiteId || st.whiteId;
+    st.blackId = saved.blackId || st.blackId;
+    st.clockSec = Number.isFinite(Number(saved.clockSec)) ? Number(saved.clockSec) : 600;
+    st.opponentMode = saved.opponentMode === "ai" ? "ai" : "2p";
+    st.aiLevel = saved.aiLevel === "easy" ? "easy" : "medium";
+    st.hintsEnabled = saved.hintsEnabled !== false;
+    st.flipBlackPieces = saved.opponentMode === "ai" ? false : (saved.flipBlackPieces !== false);
+    st.selected = null;
+    st.legal = [];
+    st.history = [];
+    st.pendingPromo = null;
+    st.gameOver = null;
+    st.aiThinking = false;
+    st.phase = "play";
+    window.LammaAudio.meme("round_start", "click");
+    render();
+    startClockLoop();
+    maybeScheduleAiMove();
+  }
+
+  function resetSetup() {
+    clearTimers();
     const players = window.LammaStore.getPlayers();
     const p1 = players[0];
     const p2 = players[1] || players[0];
     st = {
       phase: "setup",
+      setupStep: 0,
+      setupDir: "next",
+      opponentMode: "2p", // "2p" | "ai"
+      aiLevel: "medium", // "easy" | "medium"
+      hintsEnabled: true,
+      aiThinking: false,
       whiteId: p1.id,
       blackId: p2.id,
       clockSec: 600, // 0 = untimed
@@ -310,6 +568,8 @@ window.LammaGames.chess = (function () {
   }
 
   function startMatch() {
+    clearTimers();
+    window.LammaStore.clearSavedChessMatch();
     st.board = initialBoard();
     st.turn = "w";
     st.castling = { wK: true, wQ: true, bK: true, bQ: true };
@@ -331,30 +591,12 @@ window.LammaGames.chess = (function () {
     st.wTime = st.clockSec;
     st.bTime = st.clockSec;
     st.gameOver = null;
+    st.aiThinking = false;
+    if (st.opponentMode === "ai") st.flipBlackPieces = false;
     st.phase = "play";
     window.LammaAudio.meme("round_start", "click");
     render();
-
-    clearClock();
-    if (st.clockSec > 0) {
-      clockId = setInterval(function () {
-        if (paused || !st || st.phase !== "play" || st.gameOver) return;
-        if (st.turn === "w") {
-          st.wTime = Math.max(0, st.wTime - 1);
-          if (st.wTime <= 0) {
-            finishGame("b", "وفى وقت الأبيض!");
-            return;
-          }
-        } else {
-          st.bTime = Math.max(0, st.bTime - 1);
-          if (st.bTime <= 0) {
-            finishGame("w", "وفى وقت الأسود!");
-            return;
-          }
-        }
-        updateClocksDom();
-      }, 1000);
-    }
+    startClockLoop();
   }
 
   function updateClocksDom() {
@@ -405,7 +647,7 @@ window.LammaGames.chess = (function () {
       if (st.turn === "w") st.capturedByW.push(target);
       else st.capturedByB.push(target);
       if (target[1] === "Q") {
-        const shown = window.LammaMontage && window.LammaMontage.trigger("wtf", {
+        const shown = window.LammaMontage && window.LammaMontage.trigger("bw_shock", {
           caption: "الملكة مشات؟!",
           badge: "ضربة قاضية 👑",
         });
@@ -477,39 +719,66 @@ window.LammaGames.chess = (function () {
       window.LammaAudio.meme("shocked", "check");
       api.toast("⚠️ كش!");
     }
+    saveCurrentMatch();
     render();
+    maybeScheduleAiMove();
   }
 
   function finishGame(winnerColor, reason) {
-    clearClock();
+    clearTimers();
+    window.LammaStore.clearSavedChessMatch();
+    st.aiThinking = false;
     st.pendingPromo = null;
     st.gameOver = { winner: winnerColor, reason: reason };
+    const isAi = st.opponentMode === "ai";
+    const participants = isAi ? [st.whiteId] : [st.whiteId, st.blackId];
+    const ptsMap = {};
     if (winnerColor === "w") {
-      window.LammaStore.addWins([st.whiteId], 1);
-      const shown = window.LammaMontage && window.LammaMontage.trigger("peace", {
-        caption: "تقبّل الهزيمة بسلام...",
-        badge: "نهاية الماتش 🌅",
+      window.LammaStore.addWins([st.whiteId], 1, "chess");
+      ptsMap[st.whiteId] = 3;
+      const isMate = reason && reason.indexOf("كش مات") !== -1;
+      const key = isMate ? "tom" : "peace";
+      const shown = window.LammaMontage && window.LammaMontage.trigger(key, {
+        caption: isMate ? "كش مات! خطة أسطورية!" : "انتصار ذكي!",
+        badge: isMate ? "انتصار ذكي 😼" : "نهاية الماتش 🌅",
       });
       if (!shown) window.LammaAudio.meme("hee_hee", "win");
       api.confetti();
     } else if (winnerColor === "b") {
-      window.LammaStore.addWins([st.blackId], 1);
-      const shown = window.LammaMontage && window.LammaMontage.trigger("peace", {
-        caption: "تقبّل الهزيمة بسلام...",
-        badge: "نهاية الماتش 🌅",
+      if (!isAi) {
+        window.LammaStore.addWins([st.blackId], 1, "chess");
+        ptsMap[st.blackId] = 3;
+        api.confetti();
+      } else {
+        window.LammaStore.incrementMatchPlayed();
+      }
+      const isMate = reason && reason.indexOf("كش مات") !== -1;
+      const key = isAi ? "tired" : (isMate ? "tom" : "peace");
+      const shown = window.LammaMontage && window.LammaMontage.trigger(key, {
+        caption: isAi ? "غلبك الحاسوب المرة هاذي!" : (isMate ? "كش مات! خطة أسطورية!" : "تقبّل الهزيمة بسلام..."),
+        badge: isAi ? "حاول مجدداً 🤖" : (isMate ? "انتصار ذكي 😼" : "نهاية الماتش 🌅"),
       });
-      if (!shown) window.LammaAudio.meme("hee_hee", "win");
-      api.confetti();
+      if (!shown) window.LammaAudio.meme(isAi ? "fail_laugh" : "hee_hee", "win");
     } else {
       window.LammaStore.incrementMatchPlayed();
+      participants.forEach(function (pid) { ptsMap[pid] = 1; });
       window.LammaAudio.reveal();
     }
+    if (api && api.onGameResult) api.onGameResult("chess", ptsMap, participants);
     render();
   }
 
   function undoMove() {
     if (!st || st.history.length === 0 || st.gameOver) return;
-    const prev = st.history.pop();
+    clearAiTimer();
+    st.aiThinking = false;
+    // In AI mode, if it's player's turn (white) and we have at least 2 plies, undo both AI and player move
+    const steps = (st.opponentMode === "ai" && st.turn === "w" && st.history.length >= 2) ? 2 : 1;
+    let prev = null;
+    for (let i = 0; i < steps; i++) {
+      if (st.history.length > 0) prev = st.history.pop();
+    }
+    if (!prev) return;
     st.board = prev.board;
     st.turn = prev.turn;
     st.castling = prev.castling;
@@ -525,6 +794,7 @@ window.LammaGames.chess = (function () {
     st.selected = null;
     st.legal = [];
     st.pendingPromo = null;
+    saveCurrentMatch();
     window.LammaAudio.click();
     render();
   }
@@ -538,7 +808,8 @@ window.LammaGames.chess = (function () {
   }
 
   function onSquareTap(r, c) {
-    if (!st || st.gameOver || st.pendingPromo || paused) return;
+    if (!st || st.gameOver || st.pendingPromo || paused || st.aiThinking) return;
+    if (st.opponentMode === "ai" && st.turn === "b") return;
     st.animateLastMove = false;
     if (st.selected) {
       const move = st.legal.find(function (m) { return m.tr === r && m.tc === c; });
@@ -579,10 +850,11 @@ window.LammaGames.chess = (function () {
     return list.reduce(function (acc, p) { return acc + (PIECE_VAL[p[1]] || 0); }, 0);
   }
 
-  function buildBoardHtml(icons) {
+  function buildBoardHtml(icons, hint) {
     const wInChk = isInCheck(st.board, "w");
     const bInChk = isInCheck(st.board, "b");
     const checkKingPos = wInChk ? findKing(st.board, "w") : (bInChk ? findKing(st.board, "b") : null);
+    const bestCap = hint && hint.bestCap ? hint.bestCap : null;
     let boardHtml = "";
     for (let r = 0; r < 8; r++) {
       for (let c = 0; c < 8; c++) {
@@ -593,8 +865,9 @@ window.LammaGames.chess = (function () {
         const isJustLanded = st.animateLastMove && st.lastMove && st.lastMove.tr === r && st.lastMove.tc === c;
         const isCapFlash = isJustLanded && st.justMovedCapture;
         const isChkSq = checkKingPos && checkKingPos.r === r && checkKingPos.c === c;
+        const isHintTarget = bestCap && bestCap.tr === r && bestCap.tc === c;
         const legalMove = st.legal.find(function (m) { return m.tr === r && m.tc === c; });
-        const flipP = st.flipBlackPieces && piece && piece[0] === "b";
+        const flipP = st.opponentMode !== "ai" && st.flipBlackPieces && piece && piece[0] === "b";
 
         const classes = [
           "chess-sq",
@@ -602,6 +875,7 @@ window.LammaGames.chess = (function () {
           isLast ? "last-move" : "",
           isSel ? "selected" : "",
           isChkSq ? "check-sq" : "",
+          isHintTarget ? "sq-hint-capture" : "",
           isJustLanded ? "piece-just-moved" : "",
           isCapFlash ? "sq-capture-flash" : "",
           flipP ? "piece-flipped" : "",
@@ -652,17 +926,19 @@ window.LammaGames.chess = (function () {
       };
     });
     const whiteP = window.LammaStore.getPlayer(st.whiteId);
-    const blackP = window.LammaStore.getPlayer(st.blackId);
+    const blackP = st.opponentMode === "ai"
+      ? { id: "ai", name: st.aiLevel === "easy" ? "الحاسوب (سهل)" : "الحاسوب (متوسط)", avatarId: 6, color: "#4B5563" }
+      : window.LammaStore.getPlayer(st.blackId);
     const drawBtn = root.querySelector("#ch-draw");
     if (drawBtn) drawBtn.onclick = function () {
-      api.confirm("تعادل؟", "توافقوا إنتوما الزوز على إنهاء الماتش بالتعادل؟", function () {
+      api.confirm("تعادل؟", "توافقوا على إنهاء الماتش بالتعادل؟", function () {
         finishGame("draw", "تم الاتفاق على التعادل.");
       });
     };
     const resignBtn = root.querySelector("#ch-resign");
     if (resignBtn) resignBtn.onclick = function () {
-      const loserName = st.turn === "w" ? whiteP.name : blackP.name;
-      const winColor = st.turn === "w" ? "b" : "w";
+      const loserName = st.opponentMode === "ai" ? whiteP.name : (st.turn === "w" ? whiteP.name : blackP.name);
+      const winColor = st.opponentMode === "ai" ? "b" : (st.turn === "w" ? "b" : "w");
       api.confirm("تأكيد الاستسلام", "متأكد اللي " + loserName + " حب يستسلم؟", function () {
         finishGame(winColor, loserName + " استسلم.");
       });
@@ -673,6 +949,8 @@ window.LammaGames.chess = (function () {
     root.querySelectorAll("[data-ch-home]").forEach(function (btn) {
       btn.onclick = function () { api.goHome(); };
     });
+    const tNext = root.querySelector("#ch-tourn-next");
+    if (tNext) tNext.onclick = function () { api.nextTournamentGame(); };
   }
 
   function render() {
@@ -683,10 +961,43 @@ window.LammaGames.chess = (function () {
     const icons = window.LammaIcons;
 
     if (st.phase === "setup") {
-      api.setHeader("الشطرنج المحلي", "لاعبان • شاشة مشتركة");
-      root.innerHTML = `
-        <div class="stage-container">
-          <div class="card-surface setup-panel">
+      api.setHeader("الشطرنج المحلي", st.opponentMode === "ai" ? "لاعب ضد الحاسوب" : "لاعبان • شاشة مشتركة");
+      const savedMatch = window.LammaStore.getSavedChessMatch();
+      const savedBannerHtml = savedMatch ? `
+        <div class="ch-saved-banner">
+          <div class="ch-saved-info">
+            <strong>💾 عندك ماتش محفوظ (${(savedMatch.movesLog || []).length} نقلة)</strong>
+            <small>${savedMatch.opponentMode === "ai" ? "ضد الحاسوب" : "لاعبان"} • دور ${savedMatch.turn === "w" ? "الأبيض" : "الأسود"}</small>
+          </div>
+          <div class="ch-saved-actions">
+            <button type="button" class="pill-btn gold-pill" id="ch-resume-saved">استكمال ▶</button>
+            <button type="button" class="pill-btn danger-outline-pill" id="ch-discard-saved">حذف</button>
+          </div>
+        </div>` : "";
+
+      const steps = [
+        {
+          label: "الخصم",
+          icon: "♟️",
+          title: "اختار نوع الماتش واللاعبين",
+          subtitle: "العب ضد صاحبك أو جرّب مهاراتك ضد الحاسوب",
+          html: `
+            ${savedBannerHtml}
+            <div>
+              <span class="setup-group-label">نمط اللعب</span>
+              <div class="option-grid">
+                <button type="button" class="option-chip ${st.opponentMode === "2p" ? "selected" : ""}" data-om="2p">👥 لاعبان محلياً</button>
+                <button type="button" class="option-chip gold-sel ${st.opponentMode === "ai" ? "selected" : ""}" data-om="ai">🤖 ضد الحاسوب</button>
+              </div>
+            </div>
+            ${st.opponentMode === "ai" ? `
+              <div>
+                <span class="setup-group-label">مستوى الحاسوب</span>
+                <div class="option-grid">
+                  <button type="button" class="option-chip ${st.aiLevel === "easy" ? "selected" : ""}" data-ailv="easy">سهل (رايق)</button>
+                  <button type="button" class="option-chip gold-sel ${st.aiLevel === "medium" ? "selected" : ""}" data-ailv="medium">متوسط (ذكي)</button>
+                </div>
+              </div>` : ""}
             <div>
               <span class="setup-group-label">اللاعب بالأبيض (يبدأ الأول)</span>
               <div class="option-grid">
@@ -695,40 +1006,87 @@ window.LammaGames.chess = (function () {
                 }).join("")}
               </div>
             </div>
-            <div>
-              <span class="setup-group-label">اللاعب بالأسود</span>
-              <div class="option-grid">
-                ${players.map(function (p) {
-                  return `<button type="button" class="option-chip gold-sel ${st.blackId === p.id ? "selected" : ""}" data-b="${esc(p.id)}">${icons.playerAvatar(p.avatarId, p.color, 24)} ${esc(p.name)}</button>`;
-                }).join("")}
-              </div>
-            </div>
-            <div>
-              <span class="setup-group-label">ساعة الشطرنج</span>
-              <div class="option-grid">
-                <button type="button" class="option-chip ${st.clockSec === 0 ? "selected" : ""}" data-clk="0">بلا وقت</button>
-                <button type="button" class="option-chip ${st.clockSec === 300 ? "selected" : ""}" data-clk="300">5 دقائق</button>
-                <button type="button" class="option-chip ${st.clockSec === 600 ? "selected" : ""}" data-clk="600">10 دقائق</button>
-                <button type="button" class="option-chip ${st.clockSec === 900 ? "selected" : ""}" data-clk="900">15 دقيقة</button>
-              </div>
-            </div>
-            <div>
-              <span class="setup-group-label">وضع الطاولة (وجهاً لوجه على التابلت)</span>
-              <div class="option-grid">
-                <button type="button" class="option-chip gold-sel ${st.flipBlackPieces ? "selected" : ""}" id="ch-flip-opt">🔄 قلب قطع الأسود</button>
-              </div>
-            </div>
-            <button type="button" id="ch-start" class="pill-btn teal-pill full-w">ابدأ الماتش! ♟️</button>
-          </div>
-        </div>`;
+            ${st.opponentMode === "2p" ? `
+              <div>
+                <span class="setup-group-label">اللاعب بالأسود</span>
+                <div class="option-grid">
+                  ${players.map(function (p) {
+                    return `<button type="button" class="option-chip gold-sel ${st.blackId === p.id ? "selected" : ""}" data-b="${esc(p.id)}">${icons.playerAvatar(p.avatarId, p.color, 24)} ${esc(p.name)}</button>`;
+                  }).join("")}
+                </div>
+              </div>` : ""}`,
+        },
+        {
+          label: "الساعة",
+          icon: "⏱️",
+          title: "ساعة الشطرنج",
+          subtitle: "اختار إيقاع الماتش أو العب بلا وقت",
+          html: `
+            <div class="option-grid">
+              <button type="button" class="option-chip ${st.clockSec === 0 ? "selected" : ""}" data-clk="0">بلا وقت (قهوة رايقة)</button>
+              <button type="button" class="option-chip ${st.clockSec === 300 ? "selected" : ""}" data-clk="300">5 دقائق (بليتز)</button>
+              <button type="button" class="option-chip ${st.clockSec === 600 ? "selected" : ""}" data-clk="600">10 دقائق (كلاسيك)</button>
+              <button type="button" class="option-chip gold-sel ${st.clockSec === 900 ? "selected" : ""}" data-clk="900">15 دقيقة (بطولة)</button>
+            </div>`,
+        },
+        {
+          label: "الطاولة",
+          icon: "☕",
+          title: "إعدادات الطاولة والمساعدة",
+          subtitle: "وجهاً لوجه أو مع تلميحات للمبتدئين",
+          html: `
+            <div class="option-grid">
+              ${st.opponentMode === "2p" ? `<button type="button" class="option-chip gold-sel ${st.flipBlackPieces ? "selected" : ""}" id="ch-flip-opt">🔄 قلب قطع الأسود (${st.flipBlackPieces ? "مفعّل" : "موقف"})</button>` : ""}
+              <button type="button" class="option-chip ${st.hintsEnabled ? "selected" : ""}" id="ch-hints-opt">💡 تلميحات للمبتدئين (${st.hintsEnabled ? "مفعّلة" : "موقفة"})</button>
+            </div>`,
+        },
+      ];
 
+      const wizOpts = {
+        accent: "amber",
+        steps: steps,
+        step: st.setupStep,
+        dir: st.setupDir,
+        startId: "ch-start",
+        startLabel: "ابدأ الماتش! ♟️",
+        startClass: "pill-btn teal-pill btn-lively-glow",
+        onStepChange: function (nextStep, dir) {
+          st.setupStep = nextStep;
+          st.setupDir = dir;
+          render();
+        },
+        onHome: function () { api.goHome(); },
+        onStart: startMatch,
+      };
+
+      root.innerHTML = window.LammaWizard.render(wizOpts);
+      window.LammaWizard.bind(root, wizOpts);
+
+      const resBtn = root.querySelector("#ch-resume-saved");
+      if (resBtn) resBtn.onclick = resumeSavedMatch;
+      const disBtn = root.querySelector("#ch-discard-saved");
+      if (disBtn) disBtn.onclick = function () {
+        window.LammaAudio.click();
+        window.LammaStore.clearSavedChessMatch();
+        api.toast("تم حذف الماتش المحفوظ");
+        render();
+      };
+      root.querySelectorAll("[data-om]").forEach(function (b) {
+        b.onclick = function () {
+          window.LammaAudio.click();
+          st.opponentMode = b.dataset.om;
+          if (st.opponentMode === "ai") st.flipBlackPieces = false;
+          render();
+        };
+      });
+      root.querySelectorAll("[data-ailv]").forEach(function (b) {
+        b.onclick = function () { window.LammaAudio.click(); st.aiLevel = b.dataset.ailv; render(); };
+      });
       root.querySelectorAll("[data-w]").forEach(function (b) {
         b.onclick = function () {
           window.LammaAudio.click();
           const chosen = b.dataset.w;
-          if (players.length >= 2 && chosen === st.blackId) {
-            st.blackId = st.whiteId;
-          }
+          if (players.length >= 2 && chosen === st.blackId) st.blackId = st.whiteId;
           st.whiteId = chosen;
           render();
         };
@@ -737,9 +1095,7 @@ window.LammaGames.chess = (function () {
         b.onclick = function () {
           window.LammaAudio.click();
           const chosen = b.dataset.b;
-          if (players.length >= 2 && chosen === st.whiteId) {
-            st.whiteId = st.blackId;
-          }
+          if (players.length >= 2 && chosen === st.whiteId) st.whiteId = st.blackId;
           st.blackId = chosen;
           render();
         };
@@ -747,20 +1103,25 @@ window.LammaGames.chess = (function () {
       root.querySelectorAll("[data-clk]").forEach(function (b) {
         b.onclick = function () { window.LammaAudio.click(); st.clockSec = Number(b.dataset.clk); render(); };
       });
-      root.querySelector("#ch-flip-opt").onclick = function () { window.LammaAudio.click(); st.flipBlackPieces = !st.flipBlackPieces; render(); };
-      root.querySelector("#ch-start").onclick = startMatch;
+      const flipOpt = root.querySelector("#ch-flip-opt");
+      if (flipOpt) flipOpt.onclick = function () { window.LammaAudio.click(); st.flipBlackPieces = !st.flipBlackPieces; render(); };
+      const hintsOpt = root.querySelector("#ch-hints-opt");
+      if (hintsOpt) hintsOpt.onclick = function () { window.LammaAudio.click(); st.hintsEnabled = !st.hintsEnabled; render(); };
       return;
     }
 
     const whiteP = window.LammaStore.getPlayer(st.whiteId);
-    const blackP = window.LammaStore.getPlayer(st.blackId);
+    const blackP = st.opponentMode === "ai"
+      ? { id: "ai", name: st.aiLevel === "easy" ? "الحاسوب (سهل)" : "الحاسوب (متوسط)", avatarId: 6, color: "#4B5563" }
+      : window.LammaStore.getPlayer(st.blackId);
     const wInChk = isInCheck(st.board, "w");
     const bInChk = isInCheck(st.board, "b");
     const diffMat = materialSum(st.capturedByW) - materialSum(st.capturedByB);
+    const hint = computeBoardHint();
 
-    api.setHeader("الشطرنج المحلي", st.gameOver ? "انتهى الماتش" : (st.turn === "w" ? "دور الأبيض: " + whiteP.name : "دور الأسود: " + blackP.name));
+    api.setHeader("الشطرنج المحلي", st.gameOver ? "انتهى الماتش" : (st.aiThinking ? "🤖 الحاسوب يفكّر..." : (st.turn === "w" ? "دور الأبيض: " + whiteP.name : "دور الأسود: " + blackP.name)));
 
-    const boardHtml = buildBoardHtml(icons);
+    const boardHtml = buildBoardHtml(icons, hint);
 
     const promoHtml = st.pendingPromo ? `
       <div class="modal-overlay chess-promo-overlay" style="z-index:980;">
@@ -782,14 +1143,18 @@ window.LammaGames.chess = (function () {
           ${st.gameOver.winner === "w" ? "ربح الأبيض: " + esc(whiteP.name) + "!" : (st.gameOver.winner === "b" ? "ربح الأسود: " + esc(blackP.name) + "!" : "تعادل!")}
         </h3>
         <p class="muted-text" style="color:var(--ink);">${esc(st.gameOver.reason)}</p>
-        <div style="display:flex;gap:8px;width:100%;">
-          <button type="button" data-ch-rematch="1" class="pill-btn teal-pill" style="flex:1;">ماتش جديد 🔁</button>
-          <button type="button" data-ch-home="1" class="pill-btn teal-outline-pill" style="flex:1;">الرئيسية</button>
+        <div style="display:flex;gap:8px;width:100%;flex-wrap:wrap;">
+          ${api.isTournament && api.isTournament() ? `
+            <button type="button" id="ch-tourn-next" class="pill-btn gold-pill btn-lively-glow full-w">اللعبة التالية في السهرة ➔</button>
+          ` : `
+            <button type="button" data-ch-rematch="1" class="pill-btn teal-pill" style="flex:1;">ماتش جديد 🔁</button>
+            <button type="button" data-ch-home="1" class="pill-btn teal-outline-pill" style="flex:1;">الرئيسية</button>
+          `}
         </div>
       </div>` : "";
 
     const blackStripHtml = `
-      <div class="chess-player-strip ${st.turn === "b" && !st.gameOver ? "active-turn" : ""} ${bInChk ? "in-check" : ""} ${st.flipBlackPieces ? "rotated" : ""}">
+      <div class="chess-player-strip ${st.turn === "b" && !st.gameOver ? "active-turn" : ""} ${bInChk ? "in-check" : ""} ${st.opponentMode !== "ai" && st.flipBlackPieces ? "rotated" : ""}">
         <div style="display:flex;align-items:center;gap:8px;min-width:0;">
           ${icons.playerAvatar(blackP.avatarId, blackP.color, 30)}
           <div style="min-width:0;">
@@ -847,9 +1212,10 @@ window.LammaGames.chess = (function () {
         <div class="chess-layout">
           <div style="display:flex;flex-direction:column;gap:8px;">
             <div class="chess-board-toolbar">
-              <span class="mini-badge">${st.gameOver ? "انتهى الماتش" : (st.turn === "w" ? "⚪ دور الأبيض" : "⚫ دور الأسود")}</span>
+              <span class="mini-badge">${st.gameOver ? "انتهى الماتش" : (st.aiThinking ? "🤖 الحاسوب يفكّر..." : (st.turn === "w" ? "⚪ دور الأبيض" : "⚫ دور الأسود"))}</span>
               <button type="button" class="pill-btn chess-expand-btn" data-ch-fs="1" aria-label="تكبير لوحة الشطرنج بملء الشاشة">تكبير اللوحة ⛶</button>
             </div>
+            ${hint ? `<div class="ch-hint-pill">${esc(hint.text)}</div>` : ""}
             ${blackStripHtml}
             <div class="chess-board-frame">
               <div class="chess-board">${boardHtml}</div>
@@ -908,10 +1274,16 @@ window.LammaGames.chess = (function () {
         render();
         return true;
       }
+      if (st && st.phase === "setup" && st.setupStep > 0) {
+        st.setupStep -= 1;
+        st.setupDir = "prev";
+        render();
+        return true;
+      }
       return false;
     },
     pause: function () { paused = true; },
     resume: function () { paused = false; },
-    destroy: function () { clearClock(); root = null; api = null; },
+    destroy: function () { clearTimers(); root = null; api = null; },
   };
 })();

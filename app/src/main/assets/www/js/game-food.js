@@ -45,8 +45,15 @@ window.LammaGames.food = (function () {
     return diff === "easy" ? combined : window.LammaStore.shuffle(combined);
   }
 
-  function createLane(player, deck, diff) {
+  function previewDurationForOrder(orderIdx, shrinkEnabled) {
+    if (!shrinkEnabled) return PREVIEW_MS;
+    const table = [10000, 8000, 6500, 5000, 4000];
+    return table[Math.min(table.length - 1, Math.max(0, orderIdx))];
+  }
+
+  function createLane(player, deck, diff, shrinkEnabled) {
     const r = deck[0];
+    const pMs = previewDurationForOrder(0, shrinkEnabled);
     return {
       player: player,
       deck: deck,
@@ -55,14 +62,19 @@ window.LammaGames.food = (function () {
       errors: 0,
       combo: 0,
       penaltySec: 0,
+      bonusSec: 0,
       elapsedMs: 0,
       finished: false,
       serving: false,
       shuffledOnce: false,
       inPreview: true,
-      previewMsLeft: PREVIEW_MS,
+      previewTotalMs: pMs,
+      previewMsLeft: pMs,
       hidden: false,
       surprise: false,
+      rushActive: false,
+      rushMsLeft: 0,
+      rushTotalMs: 16000,
       buttons: padButtonsForRecipe(r, diff),
     };
   }
@@ -151,8 +163,12 @@ window.LammaGames.food = (function () {
     const p2 = players[1] || players[0];
     st = {
       phase: "setup",
+      setupStep: 0,
+      setupDir: "next",
       mode: players.length >= 2 ? "2p" : "1p",
       diff: "medium",
+      rushOrderEnabled: true,
+      shrinkPreviewEnabled: false,
       p1Id: p1.id,
       p2Id: p2.id,
       lanes: [],
@@ -167,9 +183,9 @@ window.LammaGames.food = (function () {
     const deck1 = buildDeck(st.diff);
     // Use same deck order for fair 2P head-to-head race!
     const deck2 = deck1.map(function (r) { return Object.assign({}, r, { layers: r.layers.slice() }); });
-    st.lanes = [createLane(p1, deck1, st.diff)];
+    st.lanes = [createLane(p1, deck1, st.diff, st.shrinkPreviewEnabled)];
     if (st.mode === "2p") {
-      st.lanes.push(createLane(p2, deck2, st.diff));
+      st.lanes.push(createLane(p2, deck2, st.diff, st.shrinkPreviewEnabled));
       st.lanes[0].surprise = false;
       st.lanes[1].surprise = false;
     }
@@ -190,13 +206,15 @@ window.LammaGames.food = (function () {
           const nextWhole = Math.ceil(lane.previewMsLeft / 1000);
           const barEl = root && root.querySelector("#food-preview-bar-" + idx);
           if (barEl) {
-            const pct = Math.max(0, (lane.previewMsLeft / PREVIEW_MS) * 100);
+            const pct = Math.max(0, (lane.previewMsLeft / (lane.previewTotalMs || PREVIEW_MS)) * 100);
             barEl.style.width = pct + "%";
             barEl.classList.toggle("warn", nextWhole <= 5 && nextWhole > 3);
             barEl.classList.toggle("danger", nextWhole <= 3);
           }
-          if (nextWhole !== prevWhole || prevSec === 100) {
-            if (nextWhole === 6 && idx === 0) window.LammaAudio.meme("suspense", null, { volume: 0.48 });
+          if (nextWhole !== prevWhole || prevSec === Math.ceil((lane.previewTotalMs || PREVIEW_MS) / 100)) {
+            if (nextWhole === 6 && idx === 0 && (lane.previewTotalMs || PREVIEW_MS) >= 8000) {
+              window.LammaAudio.meme("suspense", null, { volume: 0.42 });
+            }
             if (nextWhole > 0 && nextWhole <= 3) window.LammaAudio.tick();
             const pEl = root && root.querySelector("#food-preview-sec-" + idx);
             if (pEl) {
@@ -210,9 +228,28 @@ window.LammaGames.food = (function () {
           return;
         }
         lane.elapsedMs += 100;
+        if (lane.rushActive && lane.rushMsLeft > 0) {
+          lane.rushMsLeft = Math.max(0, lane.rushMsLeft - 100);
+          const rushBar = root && root.querySelector("#food-rush-bar-" + idx);
+          if (rushBar) {
+            rushBar.style.width = Math.max(0, (lane.rushMsLeft / lane.rushTotalMs) * 100) + "%";
+          }
+          const rushTxt = root && root.querySelector("#food-rush-sec-" + idx);
+          if (rushTxt) {
+            rushTxt.textContent = "⚡ زبون مستعجل: " + Math.ceil(lane.rushMsLeft / 1000) + "ث";
+          }
+          if (lane.rushMsLeft === 0) {
+            lane.rushActive = false;
+            lane.penaltySec += 3;
+            api.toast("فات وقت الزبون المستعجل! +3ث عقوبة");
+            window.LammaAudio.alarm();
+            const rWrap = root && root.querySelector("#food-rush-wrap-" + idx);
+            if (rWrap) rWrap.remove();
+          }
+        }
         const tEl = root && root.querySelector("#food-time-" + idx);
         if (tEl) {
-          const totalSec = (lane.elapsedMs / 1000) + lane.penaltySec;
+          const totalSec = Math.max(0, (lane.elapsedMs / 1000) + lane.penaltySec - (lane.bonusSec || 0));
           tEl.textContent = "⏱️ " + totalSec.toFixed(1) + "ث";
         }
       });
@@ -235,6 +272,12 @@ window.LammaGames.food = (function () {
       if (lane.built.length >= recipe.layers.length) {
         // Order complete — iconic burger meme for burgers/surprise orders, nice for others!
         lane.serving = true;
+        let stampMsg = lane.orderIdx + 1 >= TARGET_ORDERS ? "ختمتها! 🏆" : "صحة! طلب جاهز ✅";
+        if (lane.rushActive && lane.rushMsLeft > 0) {
+          lane.bonusSec = (lane.bonusSec || 0) + 3;
+          lane.rushActive = false;
+          stampMsg = "زبون مستعجل راضي! -3ث ⚡";
+        }
         const isBurgerOrder = lane.surprise || /برغ|برج/.test(recipe.name || "");
         window.LammaAudio.meme(isBurgerOrder ? "burger_eggplant" : "nice", "correct");
         updateLaneUi(laneIdx);
@@ -245,7 +288,7 @@ window.LammaGames.food = (function () {
           spawnSparkles(laneEl, 9, ["✨", "🎉", "⭐", "🔥"]);
           const stamp = document.createElement("div");
           stamp.className = "food-served-stamp";
-          stamp.textContent = lane.orderIdx + 1 >= TARGET_ORDERS ? "ختمتها! 🏆" : "صحة! طلب جاهز ✅";
+          stamp.textContent = stampMsg;
           laneEl.appendChild(stamp);
           schedule(function () { stamp.remove(); }, 680);
         }
@@ -263,11 +306,16 @@ window.LammaGames.food = (function () {
           const nextRec = lane.deck[lane.orderIdx];
           lane.built = [];
           lane.surprise = lane.orderIdx === 3;
-          if (lane.surprise) window.LammaAudio.bonus();
+          lane.rushActive = Boolean(st.rushOrderEnabled && (lane.orderIdx === 2 || lane.orderIdx === 4));
+          lane.rushTotalMs = Math.max(12000, nextRec.layers.length * 2600);
+          lane.rushMsLeft = lane.rushTotalMs;
+          if (lane.surprise || lane.rushActive) window.LammaAudio.bonus();
           lane.buttons = padButtonsForRecipe(nextRec, st.diff);
           lane.hidden = false;
           lane.inPreview = true;
-          lane.previewMsLeft = PREVIEW_MS;
+          const pMs = previewDurationForOrder(lane.orderIdx, st.shrinkPreviewEnabled);
+          lane.previewTotalMs = pMs;
+          lane.previewMsLeft = pMs;
           updateLaneUi(laneIdx);
         }, 620);
         return;
@@ -277,7 +325,13 @@ window.LammaGames.food = (function () {
         lane.buttons = window.LammaStore.shuffle(lane.buttons);
         lane.shuffledOnce = true;
       }
-      window.LammaAudio.combo(lane.combo, "place");
+      if (lane.combo >= 4) {
+        window.LammaAudio.combo(lane.combo, "place");
+      } else if (window.LammaAudio.ingredientPop) {
+        window.LammaAudio.ingredientPop(key, lane.combo);
+      } else {
+        window.LammaAudio.combo(lane.combo, "place");
+      }
       updateLaneUi(laneIdx);
       const laneEl = root && root.querySelector("#food-lane-" + laneIdx);
       if (laneEl && lane.combo >= 3) {
@@ -289,7 +343,7 @@ window.LammaGames.food = (function () {
       lane.errors += 1;
       lane.combo = 0;
       lane.penaltySec += 2;
-      window.LammaAudio.meme("fahh", "wrong");
+      window.LammaAudio.wrong();
 
       if (btnEl) {
         btnEl.classList.remove("ing-btn-wrong");
@@ -330,22 +384,32 @@ window.LammaGames.food = (function () {
       clearAllTimers();
       st.winnerIdx = 0;
       const lane = st.lanes[0];
-      const totalSec = lane.elapsedMs / 1000 + lane.penaltySec;
+      const totalSec = Math.max(0, lane.elapsedMs / 1000 + lane.penaltySec - (lane.bonusSec || 0));
       const best = window.LammaStore.getStats().bestFoodTimeMs;
       if (!best || totalSec * 1000 < best) {
         window.LammaStore.updateStats({ bestFoodTimeMs: Math.round(totalSec * 1000) });
       }
-      window.LammaStore.addWins([lane.player.id], 1);
+      window.LammaStore.addWins([lane.player.id], 1, "food");
+      if (api && api.onGameResult) {
+        const ptsMap = {};
+        ptsMap[lane.player.id] = 3;
+        api.onGameResult("food", ptsMap, [lane.player.id]);
+      }
       st.phase = "result";
-      if (lane.errors >= 4 && window.LammaMontage && window.LammaMontage.trigger("peace", {
+      if (lane.errors >= 4 && window.LammaMontage && window.LammaMontage.trigger("tired", {
         caption: "الكوزينة نجات بصعوبة!",
-        badge: "صوت الرحمة 🌅",
+        badge: "تعبنا في التحضير 😅",
       })) {
         api.confetti();
         render();
         return;
       }
-      window.LammaAudio.meme("hee_hee", "win");
+      const shownWin = window.LammaMontage && window.LammaMontage.trigger("mj", {
+        chance: 0.65,
+        caption: "شيف أسطوري!",
+        badge: "هي هي! مبروك ✨",
+      });
+      if (!shownWin) window.LammaAudio.meme("hee_hee", "win");
       api.confetti();
       render();
       return;
@@ -353,7 +417,14 @@ window.LammaGames.food = (function () {
     // 2P: first to finish all 5 orders wins immediately!
     clearAllTimers();
     st.winnerIdx = firstFinishedIdx;
-    window.LammaStore.addWins([st.lanes[firstFinishedIdx].player.id], 1);
+    window.LammaStore.addWins([st.lanes[firstFinishedIdx].player.id], 1, "food");
+    if (api && api.onGameResult) {
+      const ptsMap = {};
+      const loserIdx = firstFinishedIdx === 0 ? 1 : 0;
+      ptsMap[st.lanes[firstFinishedIdx].player.id] = 3;
+      ptsMap[st.lanes[loserIdx].player.id] = 1;
+      api.onGameResult("food", ptsMap, st.lanes.map(function (l) { return l.player.id; }));
+    }
     st.phase = "result";
     const winLane = st.lanes[firstFinishedIdx];
     if (winLane.errors >= 4 && window.LammaMontage && window.LammaMontage.trigger("peace", {
@@ -364,7 +435,12 @@ window.LammaGames.food = (function () {
       render();
       return;
     }
-    window.LammaAudio.meme("hee_hee", "win");
+    const shownWin2 = window.LammaMontage && window.LammaMontage.trigger("mj", {
+      chance: 0.65,
+      caption: "أسرع شيف في تونس!",
+      badge: "هي هي! فوز ناري ✨",
+    });
+    if (!shownWin2) window.LammaAudio.meme("hee_hee", "win");
     api.confetti();
     render();
   }
@@ -373,11 +449,13 @@ window.LammaGames.food = (function () {
     const esc = window.LammaStore.escapeHtml;
     const layersMeta = window.LammaIcons.foodLayers;
     const recipe = lane.deck[lane.orderIdx];
-    const totalSec = (lane.elapsedMs / 1000) + lane.penaltySec;
+    const totalSec = Math.max(0, (lane.elapsedMs / 1000) + lane.penaltySec - (lane.bonusSec || 0));
     const isPreview = Boolean(lane.inPreview);
     const showHiddenOverlay = !isPreview;
-    const previewPct = Math.max(0, (lane.previewMsLeft / PREVIEW_MS) * 100);
+    const previewPct = Math.max(0, (lane.previewMsLeft / (lane.previewTotalMs || PREVIEW_MS)) * 100);
     const previewSec = Math.ceil(lane.previewMsLeft / 1000);
+    const rushPct = Math.max(0, (lane.rushMsLeft / (lane.rushTotalMs || 16000)) * 100);
+    const rushSec = Math.ceil(lane.rushMsLeft / 1000);
 
     const recipeHtml = showHiddenOverlay
       ? recipe.layers.map(function (_, i) {
@@ -434,7 +512,13 @@ window.LammaGames.food = (function () {
       ${isPreview ? `
         <div class="food-preview-track" aria-hidden="true">
           <div id="food-preview-bar-${idx}" class="food-preview-fill ${previewSec <= 5 && previewSec > 3 ? "warn" : (previewSec <= 3 ? "danger" : "")}" style="width:${previewPct}%;"></div>
-        </div>` : ""}
+        </div>` : (lane.rushActive ? `
+        <div id="food-rush-wrap-${idx}" class="food-rush-wrap">
+          <span id="food-rush-sec-${idx}" class="food-rush-label">⚡ زبون مستعجل: ${rushSec}ث (-3ث مكافأة!)</span>
+          <div class="food-preview-track" aria-hidden="true">
+            <div id="food-rush-bar-${idx}" class="food-preview-fill danger" style="width:${rushPct}%;"></div>
+          </div>
+        </div>` : "")}
       <div class="food-middle-row">
         <div class="target-recipe-card ${showHiddenOverlay ? "is-hidden-mode" : ""}">
           ${showHiddenOverlay ? `
@@ -481,24 +565,24 @@ window.LammaGames.food = (function () {
 
     if (st.phase === "setup") {
       api.setHeader("تحدي ترتيب الطعام والبرغر", "1–2 لاعبين • شاشة مشتركة");
-      root.innerHTML = `
-        <div class="stage-container">
-          <div class="card-surface setup-panel">
-            <div>
-              <span class="setup-group-label">نمط اللعب</span>
-              <div class="option-grid">
-                <button type="button" class="option-chip ${st.mode === "1p" ? "selected" : ""}" data-mode="1p">⏱️ وحدك ضد الوقت</button>
-                <button type="button" class="option-chip ${st.mode === "2p" ? "selected" : ""}" data-mode="2p">⚡ سباق لاعبين (شاشة مقسومة)</button>
-              </div>
-            </div>
-            <div>
-              <span class="setup-group-label">اختار المستوى</span>
-              <div class="option-grid">
-                <button type="button" class="option-chip ${st.diff === "easy" ? "selected" : ""}" data-diff="easy">مبتدئ (3–4 طبقات • حفظ 10ث)</button>
-                <button type="button" class="option-chip ${st.diff === "medium" ? "selected" : ""}" data-diff="medium">متوسط (5–7 طبقات • حفظ 10ث)</button>
-                <button type="button" class="option-chip gold-sel ${st.diff === "hard" ? "selected" : ""}" data-diff="hard">متقدم (8+ • حفظ 10ث + خلط)</button>
-              </div>
-            </div>
+      const steps = [
+        {
+          label: "النمط",
+          icon: "🔥",
+          title: "كيفاش تحب تلعب؟",
+          subtitle: "تحدى الوقت وحدك أو سابق صاحبك على نفس الشاشة",
+          html: `
+            <div class="option-grid">
+              <button type="button" class="option-chip ${st.mode === "1p" ? "selected" : ""}" data-mode="1p">⏱️ وحدك ضد الوقت</button>
+              <button type="button" class="option-chip gold-sel ${st.mode === "2p" ? "selected" : ""}" data-mode="2p">⚡ سباق لاعبين (شاشة مقسومة)</button>
+            </div>`,
+        },
+        {
+          label: "اللاعبون",
+          icon: "👨‍🍳",
+          title: st.mode === "2p" ? "اختار الشيفين" : "اختار الشيف",
+          subtitle: "اضغط على اسم كل لاعب باش يتثبت في الكوزينة",
+          html: `
             <div>
               <span class="setup-group-label">${st.mode === "2p" ? "اللاعب الأول" : "اللاعب"}</span>
               <div class="option-grid">
@@ -512,24 +596,64 @@ window.LammaGames.food = (function () {
                 <span class="setup-group-label">اللاعب الثاني</span>
                 <div class="option-grid">
                   ${players.map(function (p) {
-                    return `<button type="button" class="option-chip ${st.p2Id === p.id ? "selected" : ""}" data-p2="${esc(p.id)}">${icons.playerAvatar(p.avatarId, p.color, 24)} ${esc(p.name)}</button>`;
+                    return `<button type="button" class="option-chip gold-sel ${st.p2Id === p.id ? "selected" : ""}" data-p2="${esc(p.id)}">${icons.playerAvatar(p.avatarId, p.color, 24)} ${esc(p.name)}</button>`;
                   }).join("")}
                 </div>
               </div>
-            ` : ""}
-            <button type="button" id="fd-start" class="pill-btn terracotta-pill full-w">افتح الكوزينة! 🍔</button>
-          </div>
-        </div>`;
+            ` : ""}`,
+        },
+        {
+          label: "المستوى",
+          icon: "🍔",
+          title: "اختار صعوبة الطلبات",
+          subtitle: "تظهر الوصفة وبعدها تختفي وترتبها من ذاكرتك!",
+          html: `
+            <div class="option-grid">
+              <button type="button" class="option-chip ${st.diff === "easy" ? "selected" : ""}" data-diff="easy">مبتدئ (3–4 طبقات)</button>
+              <button type="button" class="option-chip ${st.diff === "medium" ? "selected" : ""}" data-diff="medium">متوسط (5–7 طبقات)</button>
+              <button type="button" class="option-chip gold-sel ${st.diff === "hard" ? "selected" : ""}" data-diff="hard">متقدم (8+ وخلط)</button>
+            </div>
+            <div>
+              <span class="setup-group-label">تحديات الكوزينة الإضافية</span>
+              <div class="option-grid">
+                <button type="button" class="option-chip gold-sel ${st.rushOrderEnabled ? "selected" : ""}" id="fd-rush-opt">⚡ الزبون المستعجل (${st.rushOrderEnabled ? "مفعّل" : "موقف"})</button>
+                <button type="button" class="option-chip gold-sel ${st.shrinkPreviewEnabled ? "selected" : ""}" id="fd-shrink-opt">⏳ ذاكرة سريعة (الوقت يصغر)</button>
+              </div>
+            </div>`,
+        },
+      ];
+
+      const wizOpts = {
+        accent: "terracotta",
+        steps: steps,
+        step: st.setupStep,
+        dir: st.setupDir,
+        startId: "fd-start",
+        startLabel: "افتح الكوزينة! 🍔",
+        startClass: "pill-btn terracotta-pill btn-lively-glow",
+        onStepChange: function (nextStep, dir) {
+          st.setupStep = nextStep;
+          st.setupDir = dir;
+          render();
+        },
+        onHome: function () { api.goHome(); },
+        onStart: startMatch,
+      };
+
+      root.innerHTML = window.LammaWizard.render(wizOpts);
+      window.LammaWizard.bind(root, wizOpts);
 
       root.querySelectorAll("[data-mode]").forEach(function (b) { b.onclick = function () { window.LammaAudio.click(); st.mode = b.dataset.mode; render(); }; });
       root.querySelectorAll("[data-diff]").forEach(function (b) { b.onclick = function () { window.LammaAudio.click(); st.diff = b.dataset.diff; render(); }; });
+      const rushOpt = root.querySelector("#fd-rush-opt");
+      if (rushOpt) rushOpt.onclick = function () { window.LammaAudio.click(); st.rushOrderEnabled = !st.rushOrderEnabled; render(); };
+      const shrinkOpt = root.querySelector("#fd-shrink-opt");
+      if (shrinkOpt) shrinkOpt.onclick = function () { window.LammaAudio.click(); st.shrinkPreviewEnabled = !st.shrinkPreviewEnabled; render(); };
       root.querySelectorAll("[data-p1]").forEach(function (b) {
         b.onclick = function () {
           window.LammaAudio.click();
           const chosen = b.dataset.p1;
-          if (st.mode === "2p" && players.length >= 2 && chosen === st.p2Id) {
-            st.p2Id = st.p1Id;
-          }
+          if (st.mode === "2p" && players.length >= 2 && chosen === st.p2Id) st.p2Id = st.p1Id;
           st.p1Id = chosen;
           render();
         };
@@ -538,14 +662,11 @@ window.LammaGames.food = (function () {
         b.onclick = function () {
           window.LammaAudio.click();
           const chosen = b.dataset.p2;
-          if (st.mode === "2p" && players.length >= 2 && chosen === st.p1Id) {
-            st.p1Id = st.p2Id;
-          }
+          if (st.mode === "2p" && players.length >= 2 && chosen === st.p1Id) st.p1Id = st.p2Id;
           st.p2Id = chosen;
           render();
         };
       });
-      root.querySelector("#fd-start").onclick = startMatch;
       return;
     }
 
@@ -588,13 +709,21 @@ window.LammaGames.food = (function () {
               }).join("")}
             </div>
             <div style="display:flex;gap:10px;width:100%;flex-wrap:wrap;margin-top:6px;">
-              <button type="button" id="fd-again" class="pill-btn teal-pill" style="flex:1;">نعاودوا 🔁</button>
-              <button type="button" id="fd-home" class="pill-btn teal-outline-pill" style="flex:1;">الرئيسية</button>
+              ${api.isTournament && api.isTournament() ? `
+                <button type="button" id="fd-tourn-next" class="pill-btn gold-pill btn-lively-glow full-w">اللعبة التالية في السهرة ➔</button>
+              ` : `
+                <button type="button" id="fd-again" class="pill-btn teal-pill" style="flex:1;">نعاودوا 🔁</button>
+                <button type="button" id="fd-home" class="pill-btn teal-outline-pill" style="flex:1;">الرئيسية</button>
+              `}
             </div>
           </div>
         </div>`;
-      root.querySelector("#fd-again").onclick = function () { window.LammaAudio.click(); resetSetup(); };
-      root.querySelector("#fd-home").onclick = function () { api.goHome(); };
+      const tNext = root.querySelector("#fd-tourn-next");
+      if (tNext) tNext.onclick = function () { api.nextTournamentGame(); };
+      const agBtn = root.querySelector("#fd-again");
+      if (agBtn) agBtn.onclick = function () { window.LammaAudio.click(); resetSetup(); };
+      const hmBtn = root.querySelector("#fd-home");
+      if (hmBtn) hmBtn.onclick = function () { api.goHome(); };
     }
   }
 
@@ -604,6 +733,15 @@ window.LammaGames.food = (function () {
       api = appApi;
       paused = false;
       resetSetup();
+    },
+    handleBack: function () {
+      if (st && st.phase === "setup" && st.setupStep > 0) {
+        st.setupStep -= 1;
+        st.setupDir = "prev";
+        render();
+        return true;
+      }
+      return false;
     },
     pause: function () { paused = true; },
     resume: function () { paused = false; },

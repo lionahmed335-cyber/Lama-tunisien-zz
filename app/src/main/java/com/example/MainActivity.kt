@@ -28,18 +28,23 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.viewinterop.AndroidView
 
 private const val LOCAL_APP_URL = "file:///android_asset/www/index.html"
-private const val PARCHMENT_HEX = 0xFFFBF6EC.toInt()
+private const val PEARL_HEX = 0xFFFAF5EA.toInt()
+private const val OBSIDIAN_HEX = 0xFF120E0C.toInt()
 
 class MainActivity : ComponentActivity() {
 
   private var partyWebView: WebView? = null
   private var tts: TextToSpeech? = null
   @Volatile private var ttsReady: Boolean = false
+  private var isDarkUi by mutableStateOf(false)
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge(
@@ -78,7 +83,7 @@ class MainActivity : ComponentActivity() {
     setContent {
       Surface(
         modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),
-        color = Color(0xFFFBF6EC),
+        color = Color(if (isDarkUi) OBSIDIAN_HEX else PEARL_HEX),
       ) {
         OfflinePartyWebView(
           onCreated = { partyWebView = it },
@@ -86,8 +91,23 @@ class MainActivity : ComponentActivity() {
           onSpeak = { text, pitch, rate -> speakOffline(text, pitch, rate) },
           onStopSpeak = { stopOfflineSpeech() },
           isTtsAvailable = { ttsReady },
+          onSetSystemBars = { dark -> applySystemBars(dark) },
         )
       }
+    }
+  }
+
+  private fun applySystemBars(dark: Boolean) {
+    runOnUiThread {
+      isDarkUi = dark
+      val barStyle =
+        if (dark) {
+          SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+        } else {
+          SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+        }
+      enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
+      partyWebView?.setBackgroundColor(if (dark) OBSIDIAN_HEX else PEARL_HEX)
     }
   }
 
@@ -207,6 +227,7 @@ private class AndroidHapticBridge(
   private val onSpeak: (String, Float, Float) -> Unit,
   private val onStopSpeak: () -> Unit,
   private val isTtsAvailable: () -> Boolean,
+  private val onSetSystemBars: (Boolean) -> Unit,
 ) {
   @JavascriptInterface
   fun vibrate(ms: Long) {
@@ -227,6 +248,11 @@ private class AndroidHapticBridge(
   fun isTtsReady(): Boolean {
     return isTtsAvailable()
   }
+
+  @JavascriptInterface
+  fun setSystemBars(isDark: Boolean) {
+    onSetSystemBars(isDark)
+  }
 }
 
 @SuppressLint("SetJavaScriptEnabled")
@@ -237,6 +263,7 @@ private fun OfflinePartyWebView(
   onSpeak: (String, Float, Float) -> Unit,
   onStopSpeak: () -> Unit,
   isTtsAvailable: () -> Boolean,
+  onSetSystemBars: (Boolean) -> Unit,
 ) {
   AndroidView(
     modifier = Modifier.fillMaxSize(),
@@ -247,7 +274,7 @@ private fun OfflinePartyWebView(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT,
           )
-        setBackgroundColor(PARCHMENT_HEX)
+        setBackgroundColor(PEARL_HEX)
         overScrollMode = WebView.OVER_SCROLL_NEVER
         isVerticalScrollBarEnabled = false
         isHorizontalScrollBarEnabled = false
@@ -284,7 +311,7 @@ private fun OfflinePartyWebView(
           }
 
         addJavascriptInterface(
-          AndroidHapticBridge(onHaptic, onSpeak, onStopSpeak, isTtsAvailable),
+          AndroidHapticBridge(onHaptic, onSpeak, onStopSpeak, isTtsAvailable, onSetSystemBars),
           "AndroidBridge",
         )
         loadUrl(LOCAL_APP_URL)

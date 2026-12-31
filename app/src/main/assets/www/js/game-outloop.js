@@ -53,15 +53,23 @@ window.LammaGames.outloop = (function () {
     const initialIds = allPlayers.slice(0, Math.min(allPlayers.length, 6)).map(function (p) { return p.id; });
     st = {
       phase: "setup",
+      setupStep: 0,
+      setupDir: "next",
       selectedIds: initialIds,
       categoryId: "random",
       discussionSec: 90,
       blitzEnabled: true,
+      partnerEnabled: false,
+      detectiveEnabled: false,
       // runtime
       activePlayers: [],
       category: null,
       secretWord: "",
       outsiderId: "",
+      partnerId: null,
+      detectiveId: null,
+      detectiveUsed: false,
+      detectivePeekResult: null,
       startingIdx: 0,
       revealIdx: 0,
       revealed: false,
@@ -91,14 +99,14 @@ window.LammaGames.outloop = (function () {
           st.blitzLeft -= 1;
           if (st.blitzLeft <= 5 && st.blitzLeft > 0) window.LammaAudio.tick();
           if (st.blitzLeft <= 0) {
-            window.LammaAudio.meme("fahh", "alarm");
+            window.LammaAudio.alarm();
             st.blitzActive = false;
           }
         } else {
           st.timeLeft -= 1;
           if (st.timeLeft <= 5 && st.timeLeft > 0) window.LammaAudio.tick();
           if (st.timeLeft <= 0) {
-            window.LammaAudio.meme("fahh", "alarm");
+            window.LammaAudio.alarm();
             clearTimer();
             if (onDone) onDone();
           }
@@ -108,7 +116,7 @@ window.LammaGames.outloop = (function () {
         st.timeLeft -= 1;
         if (st.timeLeft <= 5 && st.timeLeft > 0) window.LammaAudio.tick();
         if (st.timeLeft <= 0) {
-          window.LammaAudio.meme("fahh", "alarm");
+          window.LammaAudio.alarm();
           clearTimer();
           if (onDone) onDone();
         }
@@ -322,14 +330,29 @@ window.LammaGames.outloop = (function () {
       return all.find(function (p) { return p.id === id; });
     }).filter(Boolean);
 
-    const cat = st.categoryId === "random"
-      ? window.OUTLOOP_CATEGORIES[Math.floor(Math.random() * window.OUTLOOP_CATEGORIES.length)]
-      : window.OUTLOOP_CATEGORIES.find(function (c) { return c.id === st.categoryId; }) || window.OUTLOOP_CATEGORIES[0];
+    const customWords = window.LammaStore.getCustomWords ? window.LammaStore.getCustomWords() : [];
+    let cat = null;
+    if (st.categoryId === "custom" && customWords.length > 0) {
+      cat = { id: "custom", name: "كلماتكم الخاصة", icon: "✍️", words: customWords.slice() };
+    } else if (st.categoryId === "random") {
+      cat = window.OUTLOOP_CATEGORIES[Math.floor(Math.random() * window.OUTLOOP_CATEGORIES.length)];
+    } else {
+      cat = window.OUTLOOP_CATEGORIES.find(function (c) { return c.id === st.categoryId; }) || window.OUTLOOP_CATEGORIES[0];
+    }
 
     st.category = cat;
     st.secretWord = cat.words[Math.floor(Math.random() * cat.words.length)];
     const outIdx = Math.floor(Math.random() * st.activePlayers.length);
     st.outsiderId = st.activePlayers[outIdx].id;
+
+    // Assign optional special roles (Partner & Detective) among insiders when enough players
+    const insiders = st.activePlayers.filter(function (p) { return p.id !== st.outsiderId; });
+    const shuffledIns = window.LammaStore.shuffle(insiders);
+    st.partnerId = (st.partnerEnabled && st.activePlayers.length >= 4 && shuffledIns.length >= 1) ? shuffledIns.shift().id : null;
+    st.detectiveId = (st.detectiveEnabled && st.activePlayers.length >= 4 && shuffledIns.length >= 1) ? shuffledIns.shift().id : null;
+    st.detectiveUsed = false;
+    st.detectivePeekResult = null;
+
     st.startingIdx = starterOffset % st.activePlayers.length;
     starterOffset += 1;
 
@@ -399,10 +422,15 @@ window.LammaGames.outloop = (function () {
 
     const accusedId = topIds[0];
     if (accusedId === st.outsiderId) {
-      // Caught! Render guess screen underneath, show full-screen spotlight, then land avatar in its top slot
-      const others = window.LammaStore.shuffle(
-        st.category.words.filter(function (w) { return w !== st.secretWord; })
-      ).slice(0, 3);
+      // Caught! Ensure at least 3 decoy words even for short custom word lists
+      let decoyPool = st.category.words.filter(function (w) { return w !== st.secretWord; });
+      if (decoyPool.length < 3) {
+        const extraCat = window.OUTLOOP_CATEGORIES[0];
+        extraCat.words.forEach(function (w) {
+          if (w !== st.secretWord && !decoyPool.includes(w)) decoyPool.push(w);
+        });
+      }
+      const others = window.LammaStore.shuffle(decoyPool).slice(0, 3);
       st.guessChoices = window.LammaStore.shuffle([st.secretWord].concat(others));
       st.caughtOutsider = true;
       st.phase = "guess";
@@ -424,28 +452,45 @@ window.LammaGames.outloop = (function () {
     const outsider = window.LammaStore.getPlayer(st.outsiderId);
     let winnerIds = [];
     if (insidersWon) {
-      winnerIds = st.activePlayers.filter(function (p) { return p.id !== st.outsiderId; }).map(function (p) { return p.id; });
-      window.LammaStore.addWins(winnerIds, 1);
+      winnerIds = st.activePlayers.filter(function (p) {
+        return p.id !== st.outsiderId && p.id !== st.partnerId;
+      }).map(function (p) { return p.id; });
+      window.LammaStore.addWins(winnerIds, 1, "outloop");
     } else {
       winnerIds = [st.outsiderId];
-      window.LammaStore.addWins(winnerIds, 2);
+      if (st.partnerId) winnerIds.push(st.partnerId);
+      window.LammaStore.addWins(winnerIds, 2, "outloop");
+    }
+    if (api && api.onGameResult) {
+      const ptsMap = {};
+      winnerIds.forEach(function (id) { ptsMap[id] = insidersWon ? 2 : (id === st.outsiderId ? 3 : 2); });
+      api.onGameResult("outloop", ptsMap, st.activePlayers.map(function (p) { return p.id; }));
     }
     st.resultSummary = {
       insidersWon: insidersWon,
       reason: reason,
       outsider: outsider,
+      partner: st.partnerId ? window.LammaStore.getPlayer(st.partnerId) : null,
+      detective: st.detectiveId ? window.LammaStore.getPlayer(st.detectiveId) : null,
       winnerIds: winnerIds,
     };
     render();
     if (withSpotlight) {
       showOutsiderSpotlight("escaped", function () {
-        // evil_laugh already played during the dramatic reveal phase — launch confetti smoothly!
         api.confetti();
       });
     } else {
-      if (!insidersWon && window.LammaMontage && window.LammaMontage.trigger("smug", {
+      if (!insidersWon && window.LammaMontage && window.LammaMontage.trigger("tom", {
         caption: "العب غيرها!",
-        badge: "خطف الجولة 😈",
+        badge: "خطف الجولة 😼",
+      })) {
+        api.confetti();
+        return;
+      }
+      if (insidersWon && window.LammaMontage && window.LammaMontage.trigger("mj", {
+        chance: 0.65,
+        caption: "كشفتوا السالفة!",
+        badge: "هي هي! مبروك ✨",
       })) {
         api.confetti();
         return;
@@ -473,22 +518,53 @@ window.LammaGames.outloop = (function () {
           </button>`;
       }).join("");
 
-      const catBtns = [{ id: "random", name: "عشوائي", icon: "🎲" }].concat(window.OUTLOOP_CATEGORIES).map(function (c) {
+      const customWords = window.LammaStore.getCustomWords ? window.LammaStore.getCustomWords() : [];
+      const catList = [{ id: "random", name: "عشوائي", icon: "🎲" }]
+        .concat(customWords.length > 0 ? [{ id: "custom", name: "كلماتكم (" + customWords.length + ")", icon: "✍️" }] : [])
+        .concat(window.OUTLOOP_CATEGORIES);
+
+      const catBtns = catList.map(function (c) {
         return `<button type="button" class="option-chip ${st.categoryId === c.id ? "selected" : ""}" data-cat="${esc(c.id)}">${c.icon} ${esc(c.name)}</button>`;
       }).join("");
 
-      root.innerHTML = `
-        <div class="stage-container ol-stage-enter">
-          <div class="card-surface setup-panel">
-            <div>
-              <span class="setup-group-label">اختار اللاعبين (${st.selectedIds.length} مختارين — لازم 3 أو أكثر)</span>
-              <div class="roster-select-grid">${playerBtns}</div>
-              ${allPlayers.length < 3 ? `<p class="muted-text" style="margin-top:8px;color:var(--crimson);">زيد لاعب واحد على الأقل من «إدارة اللاعبين» في الرئيسية!</p>` : ""}
-            </div>
-            <div>
-              <span class="setup-group-label">اختار الموضوع</span>
-              <div class="option-grid">${catBtns}</div>
-            </div>
+      const customPanelHtml = `
+        <div class="ol-custom-words-box">
+          <span class="setup-group-label" style="margin:0;">✍️ زيد كلماتكم الخاصة (محفوظة على الجهاز)</span>
+          <div class="ol-cw-row">
+            <input type="text" id="ol-cw-input" class="player-name-input ol-cw-input" maxlength="24" placeholder="مثلاً: مقرونة جاريا، سيدي بوسعيد..." />
+            <button type="button" id="ol-cw-add" class="pill-btn gold-pill ol-cw-add-btn">+ زيد</button>
+          </div>
+          ${customWords.length > 0 ? `
+            <div class="ol-cw-tags">
+              ${customWords.map(function (w) {
+                return `<span class="ol-cw-tag">${esc(w)} <button type="button" class="ol-cw-del" data-cw-del="${esc(w)}" aria-label="حذف ${esc(w)}">×</button></span>`;
+              }).join("")}
+            </div>` : `<small class="muted-text">زيد كلمة وحدة أو أكثر باش يطلعلك اختيار «كلماتكم الخاصة» فوق.</small>`}
+        </div>`;
+
+      const steps = [
+        {
+          label: "اللاعبون",
+          icon: "👥",
+          title: "اختار اللاعبين للسهرة",
+          subtitle: st.selectedIds.length + " مختارين (لازم 3 لاعبين أو أكثر)",
+          html: `
+            <div class="roster-select-grid">${playerBtns}</div>
+            ${allPlayers.length < 3 ? `<p class="muted-text" style="margin-top:8px;color:var(--crimson);">زيد لاعب واحد على الأقل من «إدارة اللاعبين» في الرئيسية!</p>` : ""}`,
+        },
+        {
+          label: "الموضوع",
+          icon: "🎭",
+          title: "اختار موضوع الكلمات السرية",
+          subtitle: "مواضيع تونسية، عشوائي، أو كلماتكم الخاصة",
+          html: `<div class="option-grid">${catBtns}</div>${customPanelHtml}`,
+        },
+        {
+          label: "الوقت والأدوار",
+          icon: "🕵️",
+          title: "الوقت والأدوار الخاصة",
+          subtitle: "تقدر ترجع وتعدّل أي خطوة قبل ما تنطلق الجولة",
+          html: `
             <div>
               <span class="setup-group-label">وقت النقاش</span>
               <div class="option-grid">
@@ -498,15 +574,43 @@ window.LammaGames.outloop = (function () {
               </div>
             </div>
             <div>
-              <span class="setup-group-label">تحدي «سؤال سريع» (15 ثانية)</span>
+              <span class="setup-group-label">تحديات وأدوار خاصة (4 لاعبين أو أكثر)</span>
               <div class="option-grid">
-                <button type="button" class="option-chip gold-sel ${st.blitzEnabled ? "selected" : ""}" data-blitz="1">⚡ مفعّل</button>
-                <button type="button" class="option-chip ${!st.blitzEnabled ? "selected" : ""}" data-blitz="0">بلا سؤال سريع</button>
+                <button type="button" class="option-chip gold-sel ${st.blitzEnabled ? "selected" : ""}" data-blitz="1">⚡ سؤال سريع (${st.blitzEnabled ? "مفعّل" : "موقف"})</button>
+                <button type="button" class="option-chip gold-sel ${st.partnerEnabled ? "selected" : ""}" id="ol-role-partner">🤝 الشريك (${st.partnerEnabled ? "مفعّل" : "موقف"})</button>
+                <button type="button" class="option-chip gold-sel ${st.detectiveEnabled ? "selected" : ""}" id="ol-role-det">🔍 المحقّق (${st.detectiveEnabled ? "مفعّل" : "موقف"})</button>
               </div>
-            </div>
-            <button type="button" id="ol-start" class="pill-btn teal-pill full-w btn-lively-glow">ابدأ الجولة! 🎭</button>
-          </div>
-        </div>`;
+              <small class="muted-text" style="display:block;margin-top:6px;">🤝 الشريك يعرف اللي برا السالفة ويموّه عليه • 🔍 المحقّق عندو فحص سري واحد أثناء النقاش!</small>
+            </div>`,
+        },
+      ];
+
+      const wizOpts = {
+        accent: "teal",
+        steps: steps,
+        step: st.setupStep,
+        dir: st.setupDir,
+        startId: "ol-start",
+        startLabel: "ابدأ الجولة! 🎭",
+        startClass: "pill-btn teal-pill btn-lively-glow",
+        canProceed: function (curStep) {
+          if (curStep === 0 && st.selectedIds.length < 3) {
+            api.toast("اختار على الأقل 3 لاعبين باش تكمل!");
+            return false;
+          }
+          return true;
+        },
+        onStepChange: function (nextStep, dir) {
+          st.setupStep = nextStep;
+          st.setupDir = dir;
+          render();
+        },
+        onHome: function () { api.goHome(); },
+        onStart: startGame,
+      };
+
+      root.innerHTML = window.LammaWizard.render(wizOpts);
+      window.LammaWizard.bind(root, wizOpts);
 
       root.querySelectorAll("[data-pid]").forEach(function (btn) {
         btn.onclick = function () {
@@ -523,19 +627,53 @@ window.LammaGames.outloop = (function () {
       root.querySelectorAll("[data-cat]").forEach(function (btn) {
         btn.onclick = function () { window.LammaAudio.click(); st.categoryId = btn.dataset.cat; render(); };
       });
+      const cwAdd = root.querySelector("#ol-cw-add");
+      const cwInput = root.querySelector("#ol-cw-input");
+      if (cwAdd && cwInput) {
+        const doAdd = function () {
+          const val = (cwInput.value || "").trim();
+          if (!val) return;
+          if (window.LammaStore.addCustomWord(val)) {
+            window.LammaAudio.correct();
+            st.categoryId = "custom";
+            api.toast("تزادت كلمة «" + val + "» ✅");
+            render();
+          } else {
+            api.toast("الكلمة موجودة أو القائمة ممتلئة!");
+          }
+        };
+        cwAdd.onclick = doAdd;
+        cwInput.onkeydown = function (e) { if (e.key === "Enter") { e.preventDefault(); doAdd(); } };
+      }
+      root.querySelectorAll("[data-cw-del]").forEach(function (b) {
+        b.onclick = function () {
+          window.LammaAudio.click();
+          window.LammaStore.removeCustomWord(b.dataset.cwDel);
+          if (st.categoryId === "custom" && window.LammaStore.getCustomWords().length === 0) {
+            st.categoryId = "random";
+          }
+          render();
+        };
+      });
       root.querySelectorAll("[data-sec]").forEach(function (btn) {
         btn.onclick = function () { window.LammaAudio.click(); st.discussionSec = Number(btn.dataset.sec); render(); };
       });
       root.querySelectorAll("[data-blitz]").forEach(function (btn) {
-        btn.onclick = function () { window.LammaAudio.click(); st.blitzEnabled = btn.dataset.blitz === "1"; render(); };
+        btn.onclick = function () { window.LammaAudio.click(); st.blitzEnabled = !st.blitzEnabled; render(); };
       });
-      root.querySelector("#ol-start").onclick = startGame;
+      const partnerBtn = root.querySelector("#ol-role-partner");
+      if (partnerBtn) partnerBtn.onclick = function () { window.LammaAudio.click(); st.partnerEnabled = !st.partnerEnabled; render(); };
+      const detBtn = root.querySelector("#ol-role-det");
+      if (detBtn) detBtn.onclick = function () { window.LammaAudio.click(); st.detectiveEnabled = !st.detectiveEnabled; render(); };
       return;
     }
 
     if (st.phase === "pass") {
       const p = st.activePlayers[st.revealIdx];
       const isOut = p.id === st.outsiderId;
+      const isPartner = p.id === st.partnerId;
+      const isDet = p.id === st.detectiveId;
+      const outsiderObj = window.LammaStore.getPlayer(st.outsiderId);
       api.setHeader("برا السالفة", "كشف الأدوار (" + (st.revealIdx + 1) + "/" + st.activePlayers.length + ")");
 
       root.innerHTML = `
@@ -546,7 +684,7 @@ window.LammaGames.outloop = (function () {
               <span class="radar-ring r2"></span>
               <div class="pass-avatar-big avatar-float" style="background:${p.color}">${icons.playerAvatar(p.avatarId, p.color, 78)}</div>
             </div>
-            <h3 class="ol-pop-heading" style="margin:0;font-size:1.42rem;font-weight:900;">اعطي التليفون لـ ${esc(p.name)}</h3>
+            <h3 class="ol-pop-heading" style="margin:0;font-size:1.42rem;font-weight:900;">${st.revealed ? "دور " + esc(p.name) : "اعطي التليفون لـ " + esc(p.name)}</h3>
             <p class="muted-text">ما تخلي حد غيرك يشوف الشاشة!</p>
             ${!st.revealed ? `
               <button type="button" id="ol-reveal" class="pill-btn gold-pill ol-pulse-btn" style="min-width:220px;">اضغط للكشف 👁️</button>
@@ -559,6 +697,8 @@ window.LammaGames.outloop = (function () {
                 ` : `
                   <p class="muted-text" style="margin-top:6px;">الكلمة السرية هي:</p>
                   <div class="secret-word-text">${esc(st.secretWord)}</div>
+                  ${isPartner ? `<div class="ol-special-role-banner partner">🤝 دورك: <strong>الشريك!</strong><br/>اللي برا السالفة هو <strong>${esc(outsiderObj.name)}</strong> — موّه عليه وما تخليهمش يكشفوه!</div>` : ""}
+                  ${isDet ? `<div class="ol-special-role-banner detective">🔍 دورك: <strong>المحقّق!</strong><br/>وقت النقاش عندك فحص سري واحد تكشف فيه دور لاعب.</div>` : ""}
                 `}
               </div>
               <button type="button" id="ol-hide-next" class="pill-btn teal-pill btn-lively-glow" style="min-width:220px;">
@@ -622,6 +762,9 @@ window.LammaGames.outloop = (function () {
               ${!isTie && st.blitzEnabled && !st.blitzUsed ? `
                 <button type="button" id="ol-blitz" class="pill-btn gold-pill ol-pulse-btn">⚡ جولة سؤال سريع (15ث)</button>
               ` : ""}
+              ${!isTie && st.detectiveId && !st.detectiveUsed ? `
+                <button type="button" id="ol-det-peek" class="pill-btn teal-outline-pill">🔍 فحص المحقّق السري</button>
+              ` : ""}
               <button type="button" id="ol-go-vote" class="pill-btn terracotta-pill btn-lively-glow">مرّ للتصويت الآن 🗳️</button>
             </div>
           </div>
@@ -637,6 +780,15 @@ window.LammaGames.outloop = (function () {
           render();
         };
       }
+      const detPeekBtn = root.querySelector("#ol-det-peek");
+      if (detPeekBtn) {
+        detPeekBtn.onclick = function () {
+          window.LammaAudio.flip();
+          st.detectivePeekResult = null;
+          st.phase = "detective_peek";
+          render();
+        };
+      }
       root.querySelector("#ol-go-vote").onclick = function () {
         clearTimer();
         window.LammaAudio.meme("suspense", "alarm", { volume: 0.72 });
@@ -646,6 +798,55 @@ window.LammaGames.outloop = (function () {
         st.phase = "vote_pass";
         render();
       };
+      return;
+    }
+
+    if (st.phase === "detective_peek") {
+      const det = window.LammaStore.getPlayer(st.detectiveId);
+      const targets = st.activePlayers.filter(function (p) { return p.id !== st.detectiveId; });
+      api.setHeader("برا السالفة", "فحص المحقّق السري");
+      root.innerHTML = `
+        <div class="stage-container ol-stage-enter">
+          <div class="card-surface setup-panel" style="text-align:center;align-items:center;">
+            <span class="mini-badge">🔍 سرّي للمحقّق ${esc(det.name)} فقط!</span>
+            ${!st.detectivePeekResult ? `
+              <h3 style="margin:0;font-size:1.25rem;">اختار لاعب واحد تكشف دوره سرياً</h3>
+              <div class="vote-grid">
+                ${targets.map(function (c, idx) {
+                  return `
+                    <button type="button" class="vote-btn ol-stagger-pop" style="--i:${idx};" data-det-target="${esc(c.id)}">
+                      ${icons.playerAvatar(c.avatarId, c.color, 44)}
+                      <span>${esc(c.name)}</span>
+                    </button>`;
+                }).join("")}
+              </div>
+              <button type="button" id="ol-det-cancel" class="pill-btn teal-outline-pill full-w">رجوع للنقاش</button>
+            ` : `
+              <div class="secret-word-box secret-flip-pop ${st.detectivePeekResult.isOut ? "outsider" : ""}">
+                <div style="font-size:1.1rem;font-weight:900;">${esc(st.detectivePeekResult.name)}</div>
+                <div class="secret-word-text" style="font-size:1.5rem;">
+                  ${st.detectivePeekResult.isOut ? "🚨 برا السالفة!" : "✅ داخل السالفة"}
+                </div>
+              </div>
+              <button type="button" id="ol-det-done" class="pill-btn teal-pill full-w">فهمت، رجوع للنقاش ➔</button>
+            `}
+          </div>
+        </div>`;
+
+      root.querySelectorAll("[data-det-target]").forEach(function (b) {
+        b.onclick = function () {
+          const tId = b.dataset.detTarget;
+          const tObj = window.LammaStore.getPlayer(tId);
+          st.detectiveUsed = true;
+          st.detectivePeekResult = { name: tObj.name, isOut: tId === st.outsiderId };
+          window.LammaAudio.reveal();
+          render();
+        };
+      });
+      const cancelB = root.querySelector("#ol-det-cancel");
+      if (cancelB) cancelB.onclick = function () { window.LammaAudio.click(); st.phase = "discuss"; render(); };
+      const doneB = root.querySelector("#ol-det-done");
+      if (doneB) doneB.onclick = function () { window.LammaAudio.click(); st.phase = "discuss"; render(); };
       return;
     }
 
@@ -741,7 +942,7 @@ window.LammaGames.outloop = (function () {
             root.querySelectorAll("[data-guess]").forEach(function (b) {
               if (b.dataset.guess === st.secretWord) b.classList.add("correct", "guess-pop-win");
             });
-            window.LammaAudio.meme("fahh", "wrong");
+            window.LammaAudio.wrong();
             guessTimerId = setTimeout(function () {
               guessTimerId = null;
               finishRound(true, outsider.name + " اختار «" + pick + "» بالغلط! الكلمة كانت «" + st.secretWord + "».", false);
@@ -778,25 +979,42 @@ window.LammaGames.outloop = (function () {
               ${st.activePlayers.map(function (p, idx) {
                 const isW = r.winnerIds.includes(p.id);
                 const isOutRow = p.id === st.outsiderId;
+                const isPartRow = p.id === st.partnerId;
+                const isDetRow = p.id === st.detectiveId;
                 const pts = isW ? (isOutRow ? "+2" : "+1") : "0";
                 return `
                   <div class="results-row ol-stagger-pop ${isW ? "is-winner" : ""} ${isOutRow ? "is-outsider-row" : ""}" style="--i:${idx};">
-                    <div style="display:flex;align-items:center;gap:8px;">
+                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                       ${icons.playerAvatar(p.avatarId, p.color, 34)}
-                      <span>${esc(p.name)} ${isOutRow ? "<span class=\"ol-mini-out-tag\">برا السالفة</span>" : ""}</span>
+                      <span>${esc(p.name)}
+                        ${isOutRow ? `<span class="ol-mini-out-tag">برا السالفة</span>` : ""}
+                        ${isPartRow ? `<span class="mini-badge" style="padding:1px 6px;">🤝 شريك</span>` : ""}
+                        ${isDetRow ? `<span class="mini-badge" style="padding:1px 6px;">🔍 محقّق</span>` : ""}
+                      </span>
                     </div>
                     <span style="color:${isW ? "var(--gold-dark)" : "var(--ink-muted)"};">${pts} نقطة</span>
                   </div>`;
               }).join("")}
             </div>
             <div style="display:flex;gap:10px;width:100%;flex-wrap:wrap;margin-top:6px;">
-              <button type="button" id="ol-again" class="pill-btn teal-pill btn-lively-glow" style="flex:1;">جولة جديدة 🔁</button>
-              <button type="button" id="ol-home" class="pill-btn teal-outline-pill" style="flex:1;">الرئيسية</button>
+              ${api.isTournament && api.isTournament() ? `
+                <button type="button" id="ol-tourn-next" class="pill-btn gold-pill btn-lively-glow full-w">اللعبة التالية في السهرة ➔</button>
+              ` : `
+                <button type="button" id="ol-rematch" class="pill-btn gold-pill btn-lively-glow" style="flex:1;">نفس اللاعبين ⚡</button>
+                <button type="button" id="ol-again" class="pill-btn teal-pill" style="flex:1;">تعديل الإعدادات 🔁</button>
+                <button type="button" id="ol-home" class="pill-btn teal-outline-pill" style="flex:1;">الرئيسية</button>
+              `}
             </div>
           </div>
         </div>`;
-      root.querySelector("#ol-again").onclick = function () { window.LammaAudio.click(); resetSetup(); };
-      root.querySelector("#ol-home").onclick = function () { api.goHome(); };
+      const tNext = root.querySelector("#ol-tourn-next");
+      if (tNext) tNext.onclick = function () { api.nextTournamentGame(); };
+      const rmBtn = root.querySelector("#ol-rematch");
+      if (rmBtn) rmBtn.onclick = function () { window.LammaAudio.click(); startGame(); };
+      const agBtn = root.querySelector("#ol-again");
+      if (agBtn) agBtn.onclick = function () { window.LammaAudio.click(); resetSetup(); };
+      const hBtn = root.querySelector("#ol-home");
+      if (hBtn) hBtn.onclick = function () { api.goHome(); };
     }
   }
 
@@ -806,6 +1024,24 @@ window.LammaGames.outloop = (function () {
       api = appApi;
       paused = false;
       resetSetup();
+    },
+    handleBack: function () {
+      if (spotlightActive) {
+        clearSpotlight();
+        return true;
+      }
+      if (st && st.phase === "detective_peek") {
+        st.phase = "discuss";
+        render();
+        return true;
+      }
+      if (st && st.phase === "setup" && st.setupStep > 0) {
+        st.setupStep -= 1;
+        st.setupDir = "prev";
+        render();
+        return true;
+      }
+      return false;
     },
     pause: function () { paused = true; },
     resume: function () { paused = false; },

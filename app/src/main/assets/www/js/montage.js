@@ -35,12 +35,48 @@ window.LammaMontage = (function () {
     },
     wtf: {
       img: "images/memes/meme_wtf.jpg",
-      sound: "what_wtf",
+      sound: "shocked",
       fallback: "wrong",
       caption: "شنو صار توا؟!",
-      badge: "صدمة الكبرى 🤯",
+      badge: "صدمة كبرى 🤯",
       accent: "#D94826",
       durationMs: 1800,
+    },
+    tired: {
+      img: "images/memes/meme_tired.jpg",
+      sound: "slap",
+      fallback: "wrong",
+      caption: "يا ربي شنو هذا...",
+      badge: "تعبنا والله 😅",
+      accent: "#475569",
+      durationMs: 1950,
+    },
+    tom: {
+      img: "images/memes/meme_tom.jpg",
+      sound: "evil_laugh",
+      fallback: "win",
+      caption: "كل شيء تحت السيطرة!",
+      badge: "مكر وأستاذية 😼",
+      accent: "#1D4ED8",
+      durationMs: 2100,
+    },
+    mj: {
+      img: "images/memes/meme_mj.jpg",
+      sound: "hee_hee",
+      fallback: "win",
+      caption: "هي هي! أسطورة!",
+      badge: "احتفال ناري ✨",
+      accent: "#B45309",
+      durationMs: 2050,
+    },
+    bw_shock: {
+      img: "images/memes/meme_bw_shock.jpg",
+      sound: "shocked",
+      fallback: "check",
+      caption: "مستحيل اللي صار!!",
+      badge: "صدمة العمر 😳",
+      accent: "#1F2937",
+      durationMs: 1950,
     },
   };
 
@@ -73,6 +109,13 @@ window.LammaMontage = (function () {
    * Show a surprise montage overlay synchronized with its paired meme sound.
    * Returns true if the montage fired (including its sound), false if skipped by cooldown/chance/mute.
    */
+  function getFreqConfig() {
+    const f = window.LammaStore ? window.LammaStore.getSettings().memeFrequency : "balanced";
+    if (f === "rare") return { cooldownMs: 28000, mult: 0.55 };
+    if (f === "often") return { cooldownMs: 4500, mult: 1.4 };
+    return { cooldownMs: COOLDOWN_MS, mult: 1.0 };
+  }
+
   function trigger(key, opts) {
     const entry = CATALOG[key];
     if (!entry) return false;
@@ -81,9 +124,13 @@ window.LammaMontage = (function () {
 
     if (!force) {
       if (!isEnabled()) return false;
+      const cfg = getFreqConfig();
       const now = Date.now();
-      if (now - lastShownAt < COOLDOWN_MS) return false;
-      if (typeof options.chance === "number" && Math.random() > options.chance) return false;
+      if (now - lastShownAt < cfg.cooldownMs) return false;
+      if (typeof options.chance === "number") {
+        const effChance = Math.min(1, options.chance * cfg.mult);
+        if (Math.random() > effChance) return false;
+      }
     }
 
     lastShownAt = Date.now();

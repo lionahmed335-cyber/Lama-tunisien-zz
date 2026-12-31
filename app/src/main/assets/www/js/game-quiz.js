@@ -21,6 +21,8 @@ window.LammaGames.quiz = (function () {
     const players = window.LammaStore.getPlayers();
     st = {
       phase: "setup",
+      setupStep: 0,
+      setupDir: "next",
       selectedIds: players.slice(0, Math.min(players.length, 2)).map(function (p) { return p.id; }),
       tier: "mix",
       perPlayerCount: 4,
@@ -53,12 +55,13 @@ window.LammaGames.quiz = (function () {
     const totalNeeded = Math.min(pool.length, active.length * st.perPlayerCount);
     st.deck = window.LammaStore.shuffle(pool).slice(0, totalNeeded);
     st.scores = active.map(function (p) {
-      return { player: p, pts: 0, correct: 0, total: 0, streak: 0, maxStreak: 0, timeBonus: 0, totalMs: 0 };
+      return { player: p, pts: 0, correct: 0, total: 0, streak: 0, maxStreak: 0, timeBonus: 0, totalMs: 0, used5050: false, usedExtraTime: false };
     });
     st.qIdx = 0;
     st.turnIdx = 0;
     st.answered = false;
     st.chosenIdx = null;
+    st.hiddenOpts = [];
     st.phase = "play";
     startQuestionTimer();
     window.LammaAudio.meme("round_start", "click");
@@ -131,13 +134,13 @@ window.LammaGames.quiz = (function () {
       rec.lastMult = 1;
       rec.lastSpeed = 0;
       if (brokenStreak >= 3) {
-        const shown = window.LammaMontage && window.LammaMontage.trigger("wtf", {
+        const shown = window.LammaMontage && window.LammaMontage.trigger("bw_shock", {
           caption: "انكسر الكومبو!",
-          badge: "سلسلة " + brokenStreak + " راحت! 🤯",
+          badge: "سلسلة " + brokenStreak + " راحت! 😳",
         });
-        if (!shown) window.LammaAudio.meme("fahh", "wrong");
+        if (!shown) window.LammaAudio.wrong();
       } else {
-        window.LammaAudio.meme("fahh", "wrong");
+        window.LammaAudio.wrong();
       }
     }
     render();
@@ -153,9 +156,19 @@ window.LammaGames.quiz = (function () {
         window.LammaStore.updateStats({ bestQuizScore: topPts });
       }
       const winnerIds = sorted.filter(function (s) { return s.pts === topPts && topPts > 0; }).map(function (s) { return s.player.id; });
-      if (winnerIds.length > 0) window.LammaStore.addWins(winnerIds, 1);
+      if (winnerIds.length > 0) window.LammaStore.addWins(winnerIds, 1, "quiz");
       else window.LammaStore.incrementMatchPlayed();
-      window.LammaAudio.meme("hee_hee", "win");
+      if (api && api.onGameResult) {
+        const ptsMap = {};
+        sorted.forEach(function (s, i) { ptsMap[s.player.id] = i === 0 ? 3 : (i === 1 ? 2 : (i === 2 ? 1 : 0)); });
+        api.onGameResult("quiz", ptsMap, sorted.map(function (s) { return s.player.id; }));
+      }
+      const shown = window.LammaMontage && window.LammaMontage.trigger("mj", {
+        chance: 0.7,
+        caption: "بطل الحلبة بلا منازع!",
+        badge: "هي هي! مبروك 🏆",
+      });
+      if (!shown) window.LammaAudio.meme("hee_hee", "win");
       api.confetti();
       render();
       return;
@@ -164,6 +177,7 @@ window.LammaGames.quiz = (function () {
     st.turnIdx = (st.turnIdx + 1) % st.scores.length;
     st.answered = false;
     st.chosenIdx = null;
+    st.hiddenOpts = [];
     startQuestionTimer();
     render();
   }
@@ -176,23 +190,31 @@ window.LammaGames.quiz = (function () {
 
     if (st.phase === "setup") {
       api.setHeader("حلبة الأسئلة", "1–4 لاعبين • 90 سؤال تونسي وعام");
-      root.innerHTML = `
-        <div class="stage-container">
-          <div class="card-surface setup-panel">
-            <div>
-              <span class="setup-group-label">اختار اللاعبين (${st.selectedIds.length}/4)</span>
-              <div class="roster-select-grid">
-                ${players.map(function (p) {
-                  const sel = st.selectedIds.includes(p.id);
-                  return `
-                    <button type="button" class="selectable-player ${sel ? "selected" : ""}" data-pid="${esc(p.id)}">
-                      ${icons.playerAvatar(p.avatarId, p.color, 34)}
-                      <span>${esc(p.name)}</span>
-                      <span class="check-dot">${sel ? "✓" : ""}</span>
-                    </button>`;
-                }).join("")}
-              </div>
-            </div>
+      const steps = [
+        {
+          label: "اللاعبون",
+          icon: "👥",
+          title: "شكون داخل الحلبة؟",
+          subtitle: "اختار من 1 حتى 4 لاعبين (" + st.selectedIds.length + " مختارين)",
+          html: `
+            <div class="roster-select-grid">
+              ${players.map(function (p) {
+                const sel = st.selectedIds.includes(p.id);
+                return `
+                  <button type="button" class="selectable-player ${sel ? "selected" : ""}" data-pid="${esc(p.id)}">
+                    ${icons.playerAvatar(p.avatarId, p.color, 34)}
+                    <span>${esc(p.name)}</span>
+                    <span class="check-dot">${sel ? "✓" : ""}</span>
+                  </button>`;
+              }).join("")}
+            </div>`,
+        },
+        {
+          label: "المستوى",
+          icon: "🎯",
+          title: "المستوى وعدد الأسئلة",
+          subtitle: "حدّد صعوبة التحدي وقداش من سؤال لكل لاعب",
+          html: `
             <div>
               <span class="setup-group-label">مستوى الأسئلة</span>
               <div class="option-grid">
@@ -209,19 +231,49 @@ window.LammaGames.quiz = (function () {
                 <button type="button" class="option-chip ${st.perPlayerCount === 4 ? "selected" : ""}" data-cnt="4">4 أسئلة</button>
                 <button type="button" class="option-chip ${st.perPlayerCount === 6 ? "selected" : ""}" data-cnt="6">6 أسئلة</button>
               </div>
-            </div>
-            <div>
-              <span class="setup-group-label">مؤقت السؤال</span>
-              <div class="option-grid">
-                <button type="button" class="option-chip ${st.timerSec === 15 ? "selected" : ""}" data-tm="15">15 ثانية</button>
-                <button type="button" class="option-chip ${st.timerSec === 20 ? "selected" : ""}" data-tm="20">20 ثانية</button>
-                <button type="button" class="option-chip ${st.timerSec === 30 ? "selected" : ""}" data-tm="30">30 ثانية</button>
-                <button type="button" class="option-chip ${st.timerSec === 0 ? "selected" : ""}" data-tm="0">بلا وقت</button>
-              </div>
-            </div>
-            <button type="button" id="qz-start" class="pill-btn gold-pill full-w">ادخل الحلبة! 🏆</button>
-          </div>
-        </div>`;
+            </div>`,
+        },
+        {
+          label: "المؤقت",
+          icon: "⏱️",
+          title: "مؤقت كل سؤال",
+          subtitle: "الإجابة الأسرع تعطيك نقاط سرعة إضافية!",
+          html: `
+            <div class="option-grid">
+              <button type="button" class="option-chip ${st.timerSec === 15 ? "selected" : ""}" data-tm="15">15 ثانية (سريع)</button>
+              <button type="button" class="option-chip ${st.timerSec === 20 ? "selected" : ""}" data-tm="20">20 ثانية (متوازن)</button>
+              <button type="button" class="option-chip ${st.timerSec === 30 ? "selected" : ""}" data-tm="30">30 ثانية (هادي)</button>
+              <button type="button" class="option-chip gold-sel ${st.timerSec === 0 ? "selected" : ""}" data-tm="0">بلا وقت</button>
+            </div>`,
+        },
+      ];
+
+      const wizOpts = {
+        accent: "indigo",
+        steps: steps,
+        step: st.setupStep,
+        dir: st.setupDir,
+        startId: "qz-start",
+        startLabel: "ادخل الحلبة! 🏆",
+        startClass: "pill-btn gold-pill btn-lively-glow",
+        canProceed: function (curStep) {
+          if (curStep === 0 && st.selectedIds.length < 1) {
+            api.toast("اختار لاعب واحد على الأقل!");
+            return false;
+          }
+          return true;
+        },
+        onStepChange: function (nextStep, dir) {
+          st.setupStep = nextStep;
+          st.setupDir = dir;
+          render();
+        },
+        onHome: function () { api.goHome(); },
+        onStart: startMatch,
+      };
+
+      root.innerHTML = window.LammaWizard.render(wizOpts);
+      window.LammaWizard.bind(root, wizOpts);
 
       root.querySelectorAll("[data-pid]").forEach(function (btn) {
         btn.onclick = function () {
@@ -240,7 +292,6 @@ window.LammaGames.quiz = (function () {
       root.querySelectorAll("[data-tier]").forEach(function (b) { b.onclick = function () { window.LammaAudio.click(); st.tier = b.dataset.tier; render(); }; });
       root.querySelectorAll("[data-cnt]").forEach(function (b) { b.onclick = function () { window.LammaAudio.click(); st.perPlayerCount = Number(b.dataset.cnt); render(); }; });
       root.querySelectorAll("[data-tm]").forEach(function (b) { b.onclick = function () { window.LammaAudio.click(); st.timerSec = Number(b.dataset.tm); render(); }; });
-      root.querySelector("#qz-start").onclick = startMatch;
       return;
     }
 
@@ -273,10 +324,23 @@ window.LammaGames.quiz = (function () {
               <span class="muted-text">السؤال ${st.qIdx + 1}/${st.deck.length}</span>
             </div>
             <h3 class="quiz-question-text">${esc(q.q)}</h3>
+            ${!st.answered ? `
+              <div class="quiz-lifelines-row">
+                <button type="button" id="qz-life-5050" class="pill-btn teal-outline-pill qz-life-btn" ${rec.used5050 ? "disabled" : ""}>
+                  ✂️ حذف إجابتين ${rec.used5050 ? "(استُعملت)" : ""}
+                </button>
+                ${st.timerSec > 0 ? `
+                  <button type="button" id="qz-life-time" class="pill-btn gold-pill qz-life-btn" ${rec.usedExtraTime ? "disabled" : ""}>
+                    ⏱️ +10 ثواني ${rec.usedExtraTime ? "(استُعملت)" : ""}
+                  </button>
+                ` : ""}
+              </div>
+            ` : ""}
             <div class="quiz-options-grid">
               ${q.opts.map(function (opt, i) {
                 let cls = "";
                 let keyLabel = OPT_KEYS[i];
+                const isHidden5050 = !st.answered && st.hiddenOpts && st.hiddenOpts.includes(i);
                 if (st.answered) {
                   if (i === q.a) {
                     cls = "correct";
@@ -287,9 +351,11 @@ window.LammaGames.quiz = (function () {
                   } else {
                     cls = "dimmed";
                   }
+                } else if (isHidden5050) {
+                  cls = "dimmed";
                 }
                 return `
-                  <button type="button" class="quiz-option-btn ${cls}" data-opt="${i}" ${st.answered ? "disabled" : ""}>
+                  <button type="button" class="quiz-option-btn ${cls}" data-opt="${i}" ${st.answered || isHidden5050 ? "disabled" : ""}>
                     <span class="quiz-option-key">${keyLabel}</span>
                     <span>${esc(opt)}</span>
                   </button>`;
@@ -311,6 +377,28 @@ window.LammaGames.quiz = (function () {
         root.querySelectorAll("[data-opt]").forEach(function (btn) {
           btn.onclick = function () { handleAnswer(Number(btn.dataset.opt)); };
         });
+        const l50 = root.querySelector("#qz-life-5050");
+        if (l50 && !rec.used5050) {
+          l50.onclick = function () {
+            rec.used5050 = true;
+            const wrongIdxs = [0, 1, 2, 3].filter(function (i) { return i !== q.a && i < q.opts.length; });
+            st.hiddenOpts = window.LammaStore.shuffle(wrongIdxs).slice(0, 2);
+            window.LammaAudio.bonus();
+            api.toast("تم حذف إجابتين خاطئتين ✂️");
+            render();
+          };
+        }
+        const lTime = root.querySelector("#qz-life-time");
+        if (lTime && !rec.usedExtraTime) {
+          lTime.onclick = function () {
+            rec.usedExtraTime = true;
+            st.timeLeft += 10;
+            window.LammaAudio.bonus();
+            updateTimerDom();
+            api.toast("تزادت +10 ثواني ⏱️");
+            render();
+          };
+        }
       } else {
         root.querySelector("#qz-next").onclick = nextQuestion;
       }
@@ -344,13 +432,21 @@ window.LammaGames.quiz = (function () {
               }).join("")}
             </div>
             <div style="display:flex;gap:10px;width:100%;flex-wrap:wrap;margin-top:6px;">
-              <button type="button" id="qz-again" class="pill-btn teal-pill" style="flex:1;">حلبة جديدة 🔁</button>
-              <button type="button" id="qz-home" class="pill-btn teal-outline-pill" style="flex:1;">الرئيسية</button>
+              ${api.isTournament && api.isTournament() ? `
+                <button type="button" id="qz-tourn-next" class="pill-btn gold-pill btn-lively-glow full-w">اللعبة التالية في السهرة ➔</button>
+              ` : `
+                <button type="button" id="qz-again" class="pill-btn teal-pill" style="flex:1;">حلبة جديدة 🔁</button>
+                <button type="button" id="qz-home" class="pill-btn teal-outline-pill" style="flex:1;">الرئيسية</button>
+              `}
             </div>
           </div>
         </div>`;
-      root.querySelector("#qz-again").onclick = function () { window.LammaAudio.click(); resetSetup(); };
-      root.querySelector("#qz-home").onclick = function () { api.goHome(); };
+      const tNext = root.querySelector("#qz-tourn-next");
+      if (tNext) tNext.onclick = function () { api.nextTournamentGame(); };
+      const agBtn = root.querySelector("#qz-again");
+      if (agBtn) agBtn.onclick = function () { window.LammaAudio.click(); resetSetup(); };
+      const hmBtn = root.querySelector("#qz-home");
+      if (hmBtn) hmBtn.onclick = function () { api.goHome(); };
     }
   }
 
@@ -360,6 +456,15 @@ window.LammaGames.quiz = (function () {
       api = appApi;
       paused = false;
       resetSetup();
+    },
+    handleBack: function () {
+      if (st && st.phase === "setup" && st.setupStep > 0) {
+        st.setupStep -= 1;
+        st.setupDir = "prev";
+        render();
+        return true;
+      }
+      return false;
     },
     pause: function () { paused = true; },
     resume: function () { paused = false; },

@@ -3,73 +3,139 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#FBF6EC" />
+  <meta name="theme-color" content="#FAF5EA" />
   <title>لمة تونسية — ألعاب جماعية بلا إنترنت</title>
   <link rel="stylesheet" href="css/styles.css" />
 </head>
-<body>
+<body data-ui-mode="light">
   <canvas id="confetti-canvas" aria-hidden="true"></canvas>
 
   <!-- Main App Shell -->
   <div id="app" class="app-shell">
 
-    <!-- ==================== HUB VIEW ==================== -->
-    <section id="hub-view" class="view active" aria-label="الرئيسية">
-      <header class="hub-header">
-        <div class="brand-cluster">
-          <div id="hub-logo" class="brand-emblem" aria-hidden="true"></div>
-          <div class="brand-text">
-            <h1 class="brand-title">لمة تونسية</h1>
-            <div class="offline-pill" role="status">
-              <span>يشتغل بلا إنترنت</span>
-              <span class="offline-check" aria-hidden="true">✅</span>
-            </div>
-          </div>
-        </div>
-        <div class="hub-actions">
-          <button id="btn-bg-theme" class="icon-btn theme-hub-btn" type="button" aria-label="تغيير الخلفية المتحركة" title="خلفيات متحركة">
-            <span aria-hidden="true">🎨</span>
-          </button>
-          <button id="btn-soundboard" class="icon-btn meme-hub-btn" type="button" aria-label="لوحة أصوات الميمز" title="أصوات الميمز">
-            <span aria-hidden="true">😂</span>
-          </button>
-          <button id="btn-sound-toggle" class="icon-btn" type="button" aria-label="الصوت">
+    <!-- ==================== LUXURY MAIN MENU (#hub-view) ==================== -->
+    <section id="hub-view" class="view active luxury-menu-view" aria-label="القائمة الرئيسية">
+      <!-- Ambient rotating sunburst + drifting gold particles + embossed motif layer -->
+      <div class="lux-bg-motif" aria-hidden="true"></div>
+      <div class="lux-vignette" aria-hidden="true"></div>
+      <div class="lux-sparkles" aria-hidden="true">
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+      </div>
+
+      <!-- Minimal Floating Jewel Utility Bar -->
+      <header class="lux-topbar">
+        <div class="lux-topbar-group">
+          <button id="btn-sound-toggle" class="lux-jewel-btn" type="button" aria-label="الصوت">
             <span id="sound-icon"></span>
           </button>
-          <button id="btn-haptic-toggle" class="icon-btn" type="button" aria-label="الاهتزاز">
+          <button id="btn-haptic-toggle" class="lux-jewel-btn" type="button" aria-label="الاهتزاز">
             <span id="haptic-icon"></span>
           </button>
-          <button id="btn-scoreboard" class="pill-btn gold-pill" type="button">
+          <button id="btn-soundboard" class="lux-jewel-btn" type="button" aria-label="لوحة أصوات الميمز" title="أصوات الميمز">
+            <span aria-hidden="true">😂</span>
+          </button>
+        </div>
+        <div class="lux-topbar-group">
+          <button id="btn-bg-theme" class="lux-jewel-btn" type="button" aria-label="تغيير الخلفية المتحركة" title="خلفيات متحركة">
+            <span aria-hidden="true">🎨</span>
+          </button>
+          <button id="btn-settings" class="lux-jewel-btn" type="button" aria-label="الإعدادات والتخصيص" title="الإعدادات">
+            <span aria-hidden="true">⚙️</span>
+          </button>
+          <button id="btn-scoreboard" class="lux-trophy-pill" type="button" aria-label="الترتيب العام">
             <span class="btn-svg" id="trophy-icon" aria-hidden="true"></span>
             <span>الترتيب</span>
           </button>
         </div>
       </header>
 
-      <div class="zellige-divider" aria-hidden="true"></div>
+      <!-- Centered Hero Composition (matching reference vertical silhouette) -->
+      <div class="lux-center-stage">
+        <p class="lux-slogan">أفخم سهرة تونسية بلا إنترنت</p>
 
-      <!-- Shared Player Roster Bar -->
-      <section class="roster-bar card-surface" aria-label="اللاعبون">
-        <div class="roster-bar-head">
-          <div>
-            <h2 class="section-mini-title">فريق السهرة</h2>
-            <p id="roster-count-label" class="muted-text">2 إلى 8 لاعبين محفوظين على الجهاز</p>
-          </div>
-          <button id="btn-manage-players" class="pill-btn teal-outline-pill" type="button">
-            <span>إدارة اللاعبين</span>
+        <div class="lux-emblem-stage">
+          <div class="lux-sunburst" aria-hidden="true"></div>
+          <div class="lux-halo-ring" aria-hidden="true"></div>
+          <div id="hub-logo" class="lux-logo-crest" aria-label="لمة تونسية"></div>
+        </div>
+
+        <nav class="lux-menu-buttons" aria-label="خيارات القائمة الرئيسية">
+          <button id="btn-open-games" class="lux-plaque plaque-primary" type="button">
+            <span class="lux-gem left" aria-hidden="true"></span>
+            <span class="lux-plaque-shine" aria-hidden="true"></span>
+            <span class="lux-plaque-content">
+              <strong class="lux-plaque-title">العب الآن</strong>
+              <small class="lux-plaque-sub">5 ألعاب تونسية جماعية</small>
+            </span>
+            <span class="lux-gem right" aria-hidden="true"></span>
           </button>
-        </div>
-        <div id="hub-player-chips" class="player-chips-row"></div>
-      </section>
 
-      <!-- Games Grid -->
-      <main class="games-section">
-        <div class="section-heading-row">
-          <h2 class="section-title">اختار لعبتك</h2>
-          <span class="count-badge">5 ألعاب</span>
+          <button id="btn-tournament" class="lux-plaque plaque-ruby" type="button">
+            <span class="lux-gem left" aria-hidden="true"></span>
+            <span class="lux-plaque-shine" aria-hidden="true"></span>
+            <span class="lux-plaque-content">
+              <strong class="lux-plaque-title">سهرة متكاملة</strong>
+              <small class="lux-plaque-sub">بطولة ومنصة تتويج</small>
+            </span>
+            <span class="lux-gem right" aria-hidden="true"></span>
+          </button>
+
+          <button id="btn-open-players-menu" class="lux-plaque plaque-emerald" type="button">
+            <span class="lux-gem left" aria-hidden="true"></span>
+            <span class="lux-plaque-shine" aria-hidden="true"></span>
+            <span class="lux-plaque-content">
+              <strong class="lux-plaque-title">فريق السهرة</strong>
+              <small class="lux-plaque-sub" id="lux-players-sub">2 إلى 8 لاعبين • ألقاب</small>
+            </span>
+            <span class="lux-gem right" aria-hidden="true"></span>
+          </button>
+        </nav>
+
+        <footer class="lux-footer">
+          <span class="lux-version-line">الإصدار 2.0 • يشتغل بلا إنترنت ✅</span>
+        </footer>
+      </div>
+    </section>
+
+    <!-- ==================== GAMES SHOWCASE VIEW (#games-view) ==================== -->
+    <section id="games-view" class="view games-hub-view" aria-label="اختار لعبتك">
+      <header class="game-topbar lux-sub-topbar">
+        <button id="btn-games-back" class="icon-btn" type="button" aria-label="رجوع للقائمة الرئيسية">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M13 6l6 6-6 6"/></svg>
+        </button>
+        <div class="game-topbar-title-wrap">
+          <h2 class="game-header-title">اختار لعبتك</h2>
+          <span class="game-header-subtitle">5 ألعاب تونسية • شاشة مشتركة أو تمرير</span>
         </div>
-        <div id="games-grid" class="games-grid"></div>
-      </main>
+        <button id="btn-games-scoreboard" class="icon-btn" type="button" aria-label="الترتيب العام">
+          <span aria-hidden="true">🏆</span>
+        </button>
+      </header>
+
+      <div class="games-hub-scroll">
+        <!-- Shared Player Roster Bar -->
+        <section class="roster-bar card-surface" aria-label="اللاعبون">
+          <div class="roster-bar-head">
+            <div>
+              <h2 class="section-mini-title">فريق السهرة</h2>
+              <p id="roster-count-label" class="muted-text">2 إلى 8 لاعبين محفوظين على الجهاز</p>
+            </div>
+            <button id="btn-manage-players" class="pill-btn teal-outline-pill" type="button">
+              <span>إدارة اللاعبين</span>
+            </button>
+          </div>
+          <div id="hub-player-chips" class="player-chips-row"></div>
+        </section>
+
+        <!-- Games Grid -->
+        <main class="games-section">
+          <div class="section-heading-row">
+            <h2 class="section-title">الألعاب المتوفرة</h2>
+            <span class="count-badge">5 ألعاب</span>
+          </div>
+          <div id="games-grid" class="games-grid"></div>
+        </main>
+      </div>
     </section>
 
     <!-- ==================== ACTIVE GAME VIEW ==================== -->
@@ -90,6 +156,7 @@
           </button>
         </div>
       </header>
+      <div id="tourn-banner" class="tourn-progress-bar hidden" role="status" aria-live="polite"></div>
       <div id="game-stage" class="game-stage"></div>
     </section>
   </div>
@@ -220,6 +287,38 @@
     </div>
   </div>
 
+  <!-- ==================== SETTINGS & CUSTOMIZATION MODAL ==================== -->
+  <div id="settings-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-label="الإعدادات والتخصيص">
+    <div class="modal-card narrow-modal settings-modal-card">
+      <div class="modal-header">
+        <div>
+          <span class="mini-badge">التخصيص ⚙️</span>
+          <h2 class="modal-title">الإعدادات والصوت</h2>
+        </div>
+        <button id="btn-close-settings" class="icon-btn" type="button" aria-label="إغلاق الإعدادات">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+      <div id="settings-modal-body" class="settings-modal-body"></div>
+    </div>
+  </div>
+
+  <!-- ==================== TOURNAMENT SETUP & PODIUM MODAL ==================== -->
+  <div id="tournament-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-label="سهرة متكاملة">
+    <div class="modal-card wide-modal tournament-modal-card">
+      <div class="modal-header">
+        <div>
+          <span id="tourn-modal-badge" class="mini-badge">بطولة اللمة 🏆</span>
+          <h2 id="tourn-modal-title" class="modal-title">سهرة متكاملة</h2>
+        </div>
+        <button id="btn-close-tournament" class="icon-btn" type="button" aria-label="إغلاق">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+      <div id="tournament-modal-body" class="tournament-modal-body"></div>
+    </div>
+  </div>
+
   <!-- ==================== TOAST ==================== -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
@@ -234,6 +333,7 @@
   <script src="js/data-quiz.js"></script>
   <script src="js/data-memory.js"></script>
   <script src="js/tutorials.js"></script>
+  <script src="js/wizard.js"></script>
   <script src="js/game-outloop.js"></script>
   <script src="js/game-food.js"></script>
   <script src="js/game-quiz.js"></script>
